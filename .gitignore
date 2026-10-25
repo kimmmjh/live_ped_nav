@@ -51,3 +51,4 @@ yarn-error.*
 # large files
 data/ped_network_seoul.geojson
 data/seoul_ped_network.json
+data/seoul_ped_network.geojson
