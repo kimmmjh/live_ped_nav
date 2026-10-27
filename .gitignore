@@ -52,3 +52,7 @@ yarn-error.*
 data/ped_network_seoul.geojson
 data/seoul_ped_network.json
 data/seoul_ped_network.geojson
+
+
+/mobile/ios/
+/mobile/android/
