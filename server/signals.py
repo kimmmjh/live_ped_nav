@@ -1,0 +1,144 @@
+"""Local mobile signal proxy. Run from repository root: python -m server.signals."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import re
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+from dotenv import load_dotenv
+from demos.live_signal_map import Client, DataError, SIGNAL_URL, signal_snapshot
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def cache_lifetime(row, now):
+    snapshot = signal_snapshot(row, now, 30)
+    signals = snapshot['signals']
+    if not snapshot['fresh'] or not signals or any(s['status'] == 'unknown' for s in signals):
+        return 2
+    boundaries = [s['remaining_seconds'] for s in signals if s['remaining_seconds'] is not None]
+    return max(1, min([10, 30 - snapshot['data_age_seconds']] + boundaries))
+
+
+class SignalService:
+    """One process shares cached results and upstream cooldown across all phones."""
+    def __init__(self, client, ids, mock=False, max_calls=100, clock=time.time):
+        self.client, self.ids, self.mock = client, set(ids), mock
+        self.max_calls, self.clock = max_calls, clock
+        self.calls = 0
+        self.cache = {}
+        self.cache_until = {}
+        self.blocked_until = 0
+        self.lock = threading.Lock()
+
+    def get(self, identity):
+        if identity not in self.ids:
+            return 404, {'error': '저장된 교차로가 아닙니다.'}
+        with self.lock:
+            now = self.clock()
+            cached = self.cache.get(identity)
+            if cached and now < self.cache_until.get(identity, 0):
+                code, body = cached[1:]
+                if code != 200:
+                    return code, body
+                row = body
+            else:
+                if now < self.blocked_until:
+                    return 429, {'error': '신호 API 재호출 대기 중입니다.',
+                                 'retry_after': math.ceil(self.blocked_until - now)}
+                if not self.mock and self.calls >= self.max_calls:
+                    return 429, {'error': '로컬 서버의 실행당 호출 한도에 도달했습니다.',
+                                 'retry_after': 3600}
+                if self.mock:
+                    row = {'trsmUtcTime': now * 1000, 'ntPdsgStatNm': 'stop-And-Remain',
+                           'ntPdsgRmdrCs': 200, 'etPdsgStatNm': 'protected-Movement-Allowed',
+                           'etPdsgRmdrCs': 150}
+                else:
+                    self.calls += 1
+                    try:
+                        row = self.client.fetch(SIGNAL_URL, identity)
+                    except DataError as error:
+                        retry = max(10, error.retry_after)
+                        # Do not forward upstream text or request URLs to the mobile app.
+                        body = {'error': '신호 API 호출 제한입니다.' if error.retry_after else
+                                '신호를 가져오지 못했습니다. 서버 설정 또는 API 상태를 확인하세요.',
+                                'retry_after': math.ceil(retry)}
+                        code = 429 if error.retry_after else 502
+                        self.blocked_until = self.clock() + retry
+                        self.cache[identity] = (self.clock(), code, body)
+                        self.cache_until[identity] = self.clock() + retry
+                        return code, body
+                now = self.clock()
+                self.cache[identity] = (now, 200, row)
+                self.cache_until[identity] = now + cache_lifetime(row, now)
+                # Rapid taps across different intersections cannot burst upstream requests.
+                self.blocked_until = now + 1
+            return 200, {'id': identity, 'mock': self.mock, 'server_time': self.clock(),
+                         'max_age_seconds': 30, **signal_snapshot(row, self.clock(), 30)}
+
+    def stats(self):
+        # Reading these counters must never trigger an upstream request.
+        return {'ok': True, 'mock': self.mock, 'api_calls': self.calls,
+                'max_calls': self.max_calls}
+
+
+def make_handler(service):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            match = re.fullmatch(r'/signals/(\d+)', path)
+            if path == '/health':
+                code, body = 200, service.stats()
+            elif match:
+                code, body = service.get(match[1])
+            else:
+                code, body = 404, {'error': '경로를 찾을 수 없습니다.'}
+            data = json.dumps(body, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(len(data)))
+            if body.get('retry_after'):
+                self.send_header('Retry-After', str(body['retry_after']))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_):
+            pass  # Avoid recording client query strings in logs.
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--host', default='127.0.0.1')
+    parser.add_argument('--port', type=int, default=8000)
+    parser.add_argument('--mock', action='store_true', help='Synthetic data, no upstream API calls')
+    parser.add_argument('--max-calls', type=int, default=100, help='Upstream budget per server run')
+    args = parser.parse_args()
+    load_dotenv(ROOT / '.env')
+    key = os.getenv('TDATA_SIGNAL_API_KEY') or os.getenv('API_KEY')
+    if not args.mock and not key:
+        parser.error('루트 .env에 TDATA_SIGNAL_API_KEY 또는 API_KEY가 필요합니다.')
+    if args.max_calls < 1:
+        parser.error('--max-calls must be positive')
+    catalog = json.loads((ROOT / 'mobile/assets/intersections.json').read_text())
+    service = SignalService(Client(key, None), [row['id'] for row in catalog['locations']],
+                            mock=args.mock, max_calls=args.max_calls)
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(service))
+    print(f'Signal proxy http://{args.host}:{args.port} (mock={args.mock}, budget={args.max_calls})', flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        service.client.session.close()
+
+
+if __name__ == '__main__':
+    main()

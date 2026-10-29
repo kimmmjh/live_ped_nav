@@ -1,5 +1,21 @@
 import type { SQLiteDatabase } from "expo-sqlite";
-import type { GeojsonProps, Region } from "react-native-maps";
+// Provider-independent viewport: latitude/longitude are the center.
+export type Region = {
+  latitude: number;
+  longitude: number;
+  latitudeDelta: number;
+  longitudeDelta: number;
+};
+
+type WalkGeoJSON = {
+  type: "FeatureCollection";
+  features: {
+    type: "Feature";
+    id: number;
+    properties: null;
+    geometry: { type: "LineString"; coordinates: [number, number][] };
+  }[];
+};
 
 // Use the visible span rather than platform-dependent camera zoom values.
 export const maxRegionDelta = 0.03;
@@ -8,7 +24,7 @@ const cellSize = 0.002; // Must match scripts/build_walk_network.py.
 
 export type WalkLayer = {
   status: "zoom" | "dense" | "ready";
-  geojson: GeojsonProps["geojson"];
+  geojson: WalkGeoJSON;
   fetchedLines: number;
   coordinateBytes: number;
   loadMs: number;

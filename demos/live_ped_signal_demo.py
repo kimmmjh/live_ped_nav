@@ -284,6 +284,7 @@ def run_signal_demo(selected_direction):
             time.sleep(1)
 
 
-selected_direction = select_direction()
-
-run_signal_demo(selected_direction)
+if __name__ == "__main__":
+    selected_direction = select_direction()
+    if selected_direction is not None:
+        run_signal_demo(selected_direction)

@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import { displaySignal, nextPollMs, unknownReason } from '../mobile/src/signalTiming.ts';
+
+const signal = { direction: 'nt', status: 'green', remaining_seconds: 3 };
+const evidence = { status: 'green', expires: 3000 };
+assert.deepEqual(displaySignal(signal, true, 2, evidence, 2000), { status: 'green', remaining: 1 });
+assert.deepEqual(displaySignal(signal, true, 3, evidence, 3000), { status: 'red', remaining: null });
+assert.equal(displaySignal(signal, true, 8, evidence, 8000).status, 'unknown');
+const unknown = { direction: 'nt', status: 'unknown', remaining_seconds: null };
+assert.equal(displaySignal(unknown, true, 0, undefined, 0).status, 'unknown');
+assert.equal(displaySignal(unknown, false, 0, evidence, 4000).status, 'red');
+assert.equal(displaySignal(unknown, false, 0, evidence, 9000).status, 'unknown');
+assert.equal(displaySignal(unknown, true, 0, { status: 'red', expires: 3000 }, 3000).status, 'green');
+// A new confirmed response takes precedence over the temporary opposite color.
+assert.equal(displaySignal({ ...signal, remaining_seconds: 12 }, true, 0, evidence, 4000).status, 'green');
+const snapshot = { fresh: true, data_age_seconds: 0, max_age_seconds: 30, signals: [signal] };
+assert.equal(nextPollMs(snapshot, 100), 2900);
+assert.equal(nextPollMs({ ...snapshot, signals: [] }, 100), 2000);
+assert.equal(nextPollMs({ ...snapshot, signals: [unknown] }, 100), 2000);
+assert.equal(nextPollMs(snapshot, 5000), 1000);
+assert.equal(nextPollMs({ ...snapshot, signals: [{ ...signal, remaining_seconds: 90 }] }, 200), 89800);
+assert.equal(nextPollMs({ ...snapshot, signals: [
+  { ...signal, remaining_seconds: 90 }, { ...signal, direction: 'et', remaining_seconds: 45 },
+] }, 200), 44800);
+assert.equal(nextPollMs({ ...snapshot, signals: [{ ...signal, remaining_seconds: null }] }, 200), 10000);
+assert.deepEqual(displaySignal({ ...signal, remaining_seconds: 90 }, true, 60,
+  { status: 'green', expires: 90000 }, 60000), { status: 'green', remaining: 30 });
+assert.deepEqual(displaySignal({ ...signal, remaining_seconds: 90 }, true, 90,
+  { status: 'green', expires: 90000 }, 90000), { status: 'red', remaining: null });
+console.log('Signal transition, bounded fallback, and polling tests passed');
+assert.match(unknownReason(unknown, { ...snapshot, data_age_seconds: null }, 0, undefined, 0), /시각 없음/);
+assert.match(unknownReason(unknown, { ...snapshot, data_age_seconds: -2 }, 0, undefined, 0), /미래/);
+assert.match(unknownReason(unknown, { ...snapshot, fresh: false, data_age_seconds: 40 }, 2, undefined, 0), /42초 전/);
+assert.match(unknownReason({ ...unknown, raw_state: null }, snapshot, 0, undefined, 0), /상태 값 없음/);
+assert.match(unknownReason({ ...unknown, raw_state: 'unavailable' }, snapshot, 0, undefined, 0), /지원하지 않는/);
+assert.match(unknownReason(signal, snapshot, 3, undefined, 3000), /남은 시간 만료/);
+assert.match(unknownReason(signal, snapshot, 8, evidence, 8000), /5초 경과/);
+assert.match(unknownReason(unknown, { ...snapshot, signals: [] }, 8, evidence, 8000), /해당 방향 정보 없음/);
+console.log('Unknown signal reason tests passed');

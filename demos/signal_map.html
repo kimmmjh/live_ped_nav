@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T-Data 실시간 보행 신호</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#f4f6f9;color:#172536}main{display:grid;grid-template-columns: minmax(300px,380px) 1fr;height:100vh}aside{padding:24px;overflow:auto}h1{font-size:23px;margin-top:0}p{line-height:1.6}.muted{color:#526274;font-size:14px}#map{min-height:55vh}#error{color:#a12424;white-space:pre-wrap}.card{background:white;border-radius:12px;padding:16px;margin:12px 0;border-left:6px solid #89939e}.green{border-color:#16834b}.red{border-color:#cf3434}.card strong{display:block;font-size:20px;margin:6px 0}button,a{font:inherit}button{padding:8px 12px;cursor:pointer}#mock{background:#ffdf82;padding:10px;display:none}@media(max-width:700px){main{display:flex;flex-direction:column;height:auto}#map{height:55vh;order:-1}aside{padding:18px}}
+</style>
+</head>
+<body><main><aside>
+<h1>T-Data 보행 신호</h1><p id="mock">합성 데이터 · 실제 신호가 아닙니다</p>
+<h2 id="name">교차로 조회 중…</h2><p id="coordinates" class="muted"></p>
+<button id="center" disabled>교차로 위치로 이동</button>
+<p class="muted">마커는 <b>교차로 중심점</b>입니다. 개별 횡단보도 위치가 아닙니다. 방향 코드는 API 신호 그룹이며 지리적 방향과 같다고 해석하지 마세요.</p>
+<p id="error" role="alert"></p><div id="signals"></div><p id="meta" class="muted"></p>
+<p class="muted">0초·오래된 데이터·연결 실패는 갱신 대기로 표시합니다. 실제 횡단은 현장 신호를 확인하세요.</p>
+<p class="muted">신호·위치 출처: 서울특별시 T-Data C-ITS<br>API 키는 로컬 Python 서버에서만 사용합니다.</p>
+</aside><div id="map" aria-label="교차로 위치 지도"></div></main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let map, marker, snapshot, receivedAt = 0, networkError = false;
+const $ = id => document.getElementById(id);
+let mapError = '';
+try {
+  map = L.map('map').setView([37.57,126.98],12);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+} catch { mapError = '지도 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.'; }
+function recenter(){if(map && snapshot?.location)map.setView([snapshot.location.latitude,snapshot.location.longitude],18);}
+$('center').onclick = recenter;
+function render(){
+  if(!snapshot){$('error').textContent=networkError?'로컬 서버에 연결할 수 없습니다.':mapError;return;}
+  const elapsed = (performance.now()-receivedAt)/1000;
+  const age = snapshot.data_age_seconds === null ? null : snapshot.data_age_seconds+elapsed;
+  const fresh = snapshot.fresh && !networkError && age !== null && age >= 0 && age <= snapshot.max_age_seconds;
+  $('mock').style.display=snapshot.mock?'block':'none';
+  $('error').textContent=[networkError?'서버 연결 실패 — 이전 신호 표시 중지':snapshot.error,mapError].filter(Boolean).join('\n');
+  $('meta').textContent=`API 호출 ${snapshot.api_calls}/${snapshot.max_calls} · 원본 경과 ${age===null?'확인 불가':age.toFixed(1)+'초'} · 조회 간격 ${snapshot.poll_interval_seconds}초`;
+  const cards=snapshot.signals.map(signal=>{
+    const remaining=signal.remaining_seconds===null?null:Math.max(0,signal.remaining_seconds-elapsed);
+    const status=fresh && (remaining===null || remaining>0)?signal.status:'unknown';
+    const card=document.createElement('div');card.className=`card ${status}`;
+    const label=document.createElement('span');label.textContent=`보행 신호 그룹 ${signal.direction}`;
+    const value=document.createElement('strong');value.textContent=status==='green'?'초록 신호':status==='red'?'빨강 신호':'정보 없음 / 갱신 대기';
+    const time=document.createElement('span');time.textContent=status==='unknown'?'잔여 시간 확인 불가':remaining===null?'잔여 시간 미제공':`잔여 ${remaining.toFixed(1)}초`;
+    card.append(label,value,time);return card;
+  });
+  if(!cards.length){const p=document.createElement('p');p.textContent='제공되는 보행 신호가 없습니다.';cards.push(p);}
+  $('signals').replaceChildren(...cards);
+  // The marker denotes the intersection, not a particular pedestrian signal.
+
+}
+async function poll(){
+  if(!document.hidden){
+    const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),25000);
+    try{
+      const response=await fetch('/api/snapshot',{cache:'no-store',signal:controller.signal});
+      if(!response.ok)throw new Error('HTTP');
+      snapshot=await response.json();receivedAt=performance.now();networkError=false;
+      if(snapshot.location){
+        const loc=snapshot.location;$('name').textContent=`${loc.name} (${loc.id})`;
+        $('coordinates').textContent=`위도 ${loc.latitude} · 경도 ${loc.longitude}`;
+        if(map && !marker){
+          marker=L.circleMarker([loc.latitude,loc.longitude],{radius:12,weight:4,fillOpacity:.3}).addTo(map);
+          const label=document.createElement('span');label.textContent=`${loc.name} — 교차로 중심`;marker.bindPopup(label);
+          $('center').disabled=false;recenter();
+        }
+      }else{$('name').textContent='교차로 위치를 확인할 수 없습니다.';}
+    }catch{networkError=true;}finally{clearTimeout(timer);render();}
+  }
+  setTimeout(poll,2000);
+}
+setInterval(render,250);poll();
+</script></body></html>
