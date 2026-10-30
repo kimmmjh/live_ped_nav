@@ -4,7 +4,19 @@ export type Snapshot = {
   max_age_seconds: number; signals: Signal[];
 };
 export type Evidence = { status: string; expires: number };
-export const graceMs = 5000;
+export const graceMs = 10000;
+
+export function isInvalidSignalData(signal: Signal, data: Snapshot) {
+  // A direction missing from this response is unavailable, not malformed.
+  if (!data.signals.some(s => s.direction === signal.direction)) return false;
+  const age = data.data_age_seconds;
+  if (age === null || !Number.isFinite(age) || age < 0) return true;
+  if (signal.remaining_seconds !== null &&
+      (!Number.isFinite(signal.remaining_seconds) || signal.remaining_seconds < 0)) return true;
+  // Missing state values mean no information; unexpected nonempty values are invalid.
+  return signal.raw_state != null && signal.raw_state !== "" &&
+    signal.raw_state !== "protected-Movement-Allowed" && signal.raw_state !== "stop-And-Remain";
+}
 
 // Explain only conditions observable in the response; do not infer network causes.
 export function unknownReason(signal: Signal, data: Snapshot, elapsed: number, evidence: Evidence | undefined, now: number) {
@@ -18,7 +30,7 @@ export function unknownReason(signal: Signal, data: Snapshot, elapsed: number, e
       signal.raw_state !== "protected-Movement-Allowed" && signal.raw_state !== "stop-And-Remain") {
     return `지원하지 않는 신호 상태 · ${signal.raw_state}`;
   }
-  if (evidence && now >= evidence.expires + graceMs) return "신호 종료 후 새 정보 대기 · 5초 경과";
+  if (evidence && now >= evidence.expires + graceMs) return `신호 종료 후 새 정보 대기 · ${graceMs / 1000}초 경과`;
   if (signal.remaining_seconds !== null && signal.remaining_seconds <= elapsed) return "남은 시간 만료 · 새 정보 대기";
   if (age + elapsed > data.max_age_seconds) return `오래된 데이터 · ${Math.floor(age + elapsed)}초 전`;
   return "유효한 신호 상태를 확인할 수 없음";

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Intersection } from "./intersections";
-import { displaySignal, nextPollMs, unknownReason, type Evidence, type Snapshot } from "./signalTiming";
+import { displaySignal, nextPollMs, isInvalidSignalData, type Evidence, type Snapshot } from "./signalTiming";
 const directions: Record<string, string> = {
   nt: "북", ne: "북동", et: "동", se: "남동", st: "남", sw: "남서", wt: "서", nw: "북서",
 };
@@ -99,7 +99,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
           <Text>닫기</Text>
         </Pressable>
       </View>
-      <Text style={styles.note}>교차로 {intersection.id} · 교차로 중심 위치</Text>
+      <Text style={styles.note}>itstId: {intersection.id}</Text>
       {snapshot?.data.mock && <Text style={styles.warning}>테스트용 합성 신호 · 실제 신호가 아닙니다</Text>}
       <ScrollView style={styles.signals}>
         {!foreground ? <Text>앱으로 돌아오면 다시 조회합니다.</Text> : error ? <Text>{error}</Text> : !snapshot ?
@@ -114,19 +114,16 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
                  snapshot.data.data_age_seconds + elapsed <= snapshot.data.max_age_seconds));
               const { status, remaining } = displaySignal(signal, usable, elapsed, evidence[signal.direction], now);
               const color = status === "green" ? "#15803d" : status === "red" ? "#b91c1c" : "#64748b";
-              const label = status === "green" ? "녹색" : status === "red" ? "적색" : "확인 불가";
+              const label = status === "green" ? "녹색" : status === "red" ? "적색" :
+                isInvalidSignalData(signal, snapshot.data) ? "invalid data" : "확인 불가";
               return <View key={signal.direction} style={styles.row}>
                 <Text>{directions[signal.direction] ?? signal.direction} ({signal.direction})</Text>
                 <View style={styles.signalValue}>
                   <Text style={{ color, fontWeight: "700", textAlign: "right" }}>{label}{status !== "unknown" && remaining !== null ? ` · 약 ${Math.ceil(remaining)}초` : ""}</Text>
-                  {status === "unknown" && <Text style={styles.reason}>
-                    {unknownReason(signal, snapshot.data, elapsed, evidence[signal.direction], now)}
-                  </Text>}
                 </View>
               </View>;
             })}
       </ScrollView>
-      <Text style={styles.note}>방향은 API의 신호 그룹입니다. 실제 횡단보도 신호를 확인하세요.</Text>
     </View>
   );
 }
@@ -141,5 +138,4 @@ const styles = StyleSheet.create({
   signals: { maxHeight: 220, marginVertical: 8 },
   row: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 10 },
   signalValue: { flex: 1, marginLeft: 16, alignItems: "flex-end" },
-  reason: { marginTop: 4, fontSize: 12, color: "#64748b", textAlign: "right" },
 });

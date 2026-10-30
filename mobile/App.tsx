@@ -70,11 +70,7 @@ function WalkMap() {
 
   const message = loadError
     ? "보행로를 불러오지 못했습니다. 지도를 움직여 다시 시도해 주세요."
-    : layer.status === "zoom"
-      ? "지도를 확대하면 보행로와 교차로 아이콘이 표시됩니다."
-      : layer.status === "dense"
-        ? "보행로가 많습니다. 지도를 조금 더 확대해 주세요."
-        : intersections.dense ? "교차로가 많습니다. 조금 더 확대해 주세요." : null;
+    : null;
 
   return (
     <View style={styles.container}>

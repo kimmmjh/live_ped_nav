@@ -49,10 +49,12 @@ export function ApiCallCounter() {
     return () => { disposed = true; stop(); subscription.remove(); };
   }, []);
 
+  const note = !baseUrl ? "서버 주소 미설정" : unavailable ? "카운터 연결 끊김" :
+    stats ? (stats.mock ? "모의 모드" : null) : "연결 중…";
+
   return <View style={styles.panel} pointerEvents="none">
     <Text style={styles.title}>T-Data 호출 {stats ? `${stats.api_calls} / ${stats.max_calls}` : "—"}</Text>
-    <Text style={styles.note}>{!baseUrl ? "서버 주소 미설정" : unavailable ? "카운터 연결 끊김" :
-      stats ? `서버 시작 이후${stats.mock ? " · 모의 모드" : ""}` : "연결 중…"}</Text>
+    {note && <Text style={styles.note}>{note}</Text>}
   </View>;
 }
 
