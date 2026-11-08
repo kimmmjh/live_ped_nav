@@ -8,7 +8,8 @@ import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
+from server.places import PlaceService
 
 from dotenv import load_dotenv
 from demos.live_signal_map import Client, DataError, SIGNAL_URL, signal_snapshot
@@ -87,13 +88,16 @@ class SignalService:
                 'max_calls': self.max_calls}
 
 
-def make_handler(service):
+def make_handler(service, places=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             path = urlsplit(self.path).path
             match = re.fullmatch(r'/signals/(\d+)', path)
             if path == '/health':
                 code, body = 200, service.stats()
+            elif path == '/places/search':
+                query = parse_qs(urlsplit(self.path).query).get('q', [''])[0]
+                code, body = places.search(query) if places else (503, {'error': '장소 검색 설정이 없습니다.'})
             elif match:
                 code, body = service.get(match[1])
             else:
@@ -129,7 +133,8 @@ def main():
     catalog = json.loads((ROOT / 'mobile/assets/intersections.json').read_text())
     service = SignalService(Client(key, None), [row['id'] for row in catalog['locations']],
                             mock=args.mock, max_calls=args.max_calls)
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(service))
+    places = PlaceService(os.getenv('NAVER_SEARCH_CLIENT_ID'), os.getenv('NAVER_SEARCH_CLIENT_SECRET'))
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(service, None if args.mock else places))
     print(f'Signal proxy http://{args.host}:{args.port} (mock={args.mock}, budget={args.max_calls})', flush=True)
     try:
         server.serve_forever()
@@ -138,6 +143,7 @@ def main():
     finally:
         server.server_close()
         service.client.session.close()
+        places.session.close()
 
 
 if __name__ == '__main__':

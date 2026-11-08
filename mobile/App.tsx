@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { NaverMapView, NaverMapPolylineOverlay, NaverMapMarkerOverlay } from "@mj-studio/react-native-naver-map";
+import { NaverMapView, NaverMapPolylineOverlay, NaverMapMarkerOverlay, type NaverMapViewRef } from "@mj-studio/react-native-naver-map";
 import { naverRegionToCenter } from "./src/mapRegion";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 import { emptyWalkLayer, loadWalkLayer } from "./src/walkNetwork";
 import { visibleIntersections, type Intersection } from "./src/intersections";
 import { SignalPanel } from "./src/SignalPanel";
 import { ApiCallCounter } from "./src/ApiCallCounter";
+
+import { PlaceSearch, type Place } from "./src/PlaceSearch";
 
 const initialRegion = {
   latitude: 37.57,
@@ -28,6 +30,9 @@ export default function App() {
 
 function WalkMap() {
   const db = useSQLiteContext();
+  const map = useRef<NaverMapViewRef>(null);
+  const [origin, setOrigin] = useState<Place | null>(null);
+  const [destination, setDestination] = useState<Place | null>(null);
   const [region, setRegion] = useState(initialRegion);
   const [layer, setLayer] = useState(emptyWalkLayer);
   const [loadError, setLoadError] = useState(false);
@@ -75,6 +80,7 @@ function WalkMap() {
   return (
     <View style={styles.container}>
       <NaverMapView
+        ref={map}
         style={styles.map}
         initialCamera={{ latitude: initialRegion.latitude, longitude: initialRegion.longitude, zoom: 12 }}
         onCameraIdle={({ region: visibleRegion }) => setRegion(naverRegionToCenter(visibleRegion))}
@@ -83,7 +89,7 @@ function WalkMap() {
         isTiltGesturesEnabled={false}
         isRotateGesturesEnabled={false}
         logoAlign="TopRight"
-        logoMargin={{ top: 110, right: 12 }}
+        logoMargin={{ top: 60, right: 12 }}
       >
         {lines.map(line => (
           <NaverMapPolylineOverlay key={line.id} coords={line.coords} width={2} color="#2563EB" />
@@ -95,8 +101,17 @@ function WalkMap() {
             caption={{ text: point.name, minZoom: 16, textSize: 12 }}
             onTap={() => setSelected(point)} />
         ))}
+        {origin && <NaverMapMarkerOverlay latitude={origin.latitude} longitude={origin.longitude}
+          tintColor="#16a34a" caption={{ text: "출발", textSize: 14 }} />}
+        {destination && <NaverMapMarkerOverlay latitude={destination.latitude} longitude={destination.longitude}
+          tintColor="#dc2626" caption={{ text: "도착", textSize: 14 }} />}
       </NaverMapView>
       <ApiCallCounter />
+      <PlaceSearch origin={origin} destination={destination} onSelect={(target, place) => {
+        if (target === "origin") setOrigin(place); else setDestination(place);
+        setSelected(null);
+        map.current?.animateCameraTo({ latitude: place.latitude, longitude: place.longitude, zoom: 16 });
+      }} />
       {message && (
         <View style={styles.notice} pointerEvents="none">
           <Text>{message}</Text>
@@ -117,7 +132,7 @@ const styles = StyleSheet.create({
   },
   notice: {
     position: "absolute",
-    top: 126,
+    bottom: 40,
     alignSelf: "center",
     maxWidth: "90%",
     padding: 12,
