@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 
 const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
-type Stats = { api_calls: number; max_calls: number; mock: boolean };
+type Stats = { api_calls: number; mock: boolean };
 
 export function ApiCallCounter() {
   const [stats, setStats] = useState<Stats | null>(null);
@@ -27,7 +27,7 @@ export function ApiCallCounter() {
       try {
         const response = await fetch(`${baseUrl}/health`, { signal: request.signal });
         const data = await response.json();
-        if (!response.ok || !Number.isInteger(data.api_calls) || !Number.isInteger(data.max_calls)) {
+        if (!response.ok || !Number.isInteger(data.api_calls)) {
           throw new Error("Counter unavailable");
         }
         if (!disposed && current === generation) {
@@ -53,7 +53,7 @@ export function ApiCallCounter() {
     stats ? (stats.mock ? "모의 모드" : null) : "연결 중…";
 
   return <View style={styles.panel} pointerEvents="none">
-    <Text style={styles.title}>T-Data 호출 {stats ? `${stats.api_calls} / ${stats.max_calls}` : "—"}</Text>
+    <Text style={styles.title}>T-Data 호출 {stats ? `${stats.api_calls}` : "—"}</Text>
     {note && <Text style={styles.note}>{note}</Text>}
   </View>;
 }

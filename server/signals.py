@@ -28,9 +28,9 @@ def cache_lifetime(row, now):
 
 class SignalService:
     """One process shares cached results and upstream cooldown across all phones."""
-    def __init__(self, client, ids, mock=False, max_calls=100, clock=time.time):
+    def __init__(self, client, ids, mock=False, clock=time.time):
         self.client, self.ids, self.mock = client, set(ids), mock
-        self.max_calls, self.clock = max_calls, clock
+        self.clock = clock
         self.calls = 0
         self.cache = {}
         self.cache_until = {}
@@ -52,9 +52,6 @@ class SignalService:
                 if now < self.blocked_until:
                     return 429, {'error': '신호 API 재호출 대기 중입니다.',
                                  'retry_after': math.ceil(self.blocked_until - now)}
-                if not self.mock and self.calls >= self.max_calls:
-                    return 429, {'error': '로컬 서버의 실행당 호출 한도에 도달했습니다.',
-                                 'retry_after': 3600}
                 if self.mock:
                     row = {'trsmUtcTime': now * 1000, 'ntPdsgStatNm': 'stop-And-Remain',
                            'ntPdsgRmdrCs': 200, 'etPdsgStatNm': 'protected-Movement-Allowed',
@@ -84,8 +81,7 @@ class SignalService:
 
     def stats(self):
         # Reading these counters must never trigger an upstream request.
-        return {'ok': True, 'mock': self.mock, 'api_calls': self.calls,
-                'max_calls': self.max_calls}
+        return {'ok': True, 'mock': self.mock, 'api_calls': self.calls}
 
 
 def make_handler(service, places=None):
@@ -122,20 +118,17 @@ def main():
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8000)
     parser.add_argument('--mock', action='store_true', help='Synthetic data, no upstream API calls')
-    parser.add_argument('--max-calls', type=int, default=100, help='Upstream budget per server run')
     args = parser.parse_args()
     load_dotenv(ROOT / '.env')
     key = os.getenv('TDATA_SIGNAL_API_KEY') or os.getenv('API_KEY')
     if not args.mock and not key:
         parser.error('루트 .env에 TDATA_SIGNAL_API_KEY 또는 API_KEY가 필요합니다.')
-    if args.max_calls < 1:
-        parser.error('--max-calls must be positive')
     catalog = json.loads((ROOT / 'mobile/assets/intersections.json').read_text())
     service = SignalService(Client(key, None), [row['id'] for row in catalog['locations']],
-                            mock=args.mock, max_calls=args.max_calls)
+                            mock=args.mock)
     places = PlaceService(os.getenv('NAVER_SEARCH_CLIENT_ID'), os.getenv('NAVER_SEARCH_CLIENT_SECRET'))
     server = ThreadingHTTPServer((args.host, args.port), make_handler(service, None if args.mock else places))
-    print(f'Signal proxy http://{args.host}:{args.port} (mock={args.mock}, budget={args.max_calls})', flush=True)
+    print(f'Signal proxy http://{args.host}:{args.port} (mock={args.mock})', flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

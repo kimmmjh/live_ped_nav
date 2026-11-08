@@ -20,8 +20,8 @@ const initialRegion = {
 export default function App() {
   return (
     <SQLiteProvider
-      databaseName="walk_network_seoul_v1.db"
-      assetSource={{ assetId: require("./assets/walk_network_seoul_v1.db") }}
+      databaseName="walk_network_seoul_v2.db"
+      assetSource={{ assetId: require("./assets/walk_network_seoul_v2.db") }}
     >
       <WalkMap />
     </SQLiteProvider>

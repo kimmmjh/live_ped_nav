@@ -38,13 +38,20 @@ class SignalTests(unittest.TestCase):
         self.assertFalse(body['fresh'])
         self.assertEqual(body['signals'][0]['status'], 'unknown')
 
-    def test_budget_and_cross_intersection_burst_guard(self):
-        self.service.max_calls = 1
+    def test_cross_intersection_burst_guard(self):
         self.service.get('1')
         self.assertEqual(self.service.get('2')[0], 429)
         self.now += 11
-        self.assertEqual(self.service.get('2')[0], 429)
-        self.assertEqual(self.client.fetch.call_count, 1)
+        self.assertEqual(self.service.get('2')[0], 200)
+        self.assertEqual(self.client.fetch.call_count, 2)
+
+    def test_more_than_100_calls_are_allowed(self):
+        for _ in range(105):
+            self.client.fetch.return_value['trsmUtcTime'] = self.now * 1000
+            self.assertEqual(self.service.get('1')[0], 200)
+            self.now += 11
+        self.assertEqual(self.client.fetch.call_count, 105)
+        self.assertEqual(self.service.stats()['api_calls'], 105)
 
     def test_mock_never_calls_upstream(self):
         self.service.mock = True
@@ -61,7 +68,7 @@ class SignalTests(unittest.TestCase):
         self.client.fetch.side_effect = DataError('failed')
         self.service.get('1')
         self.assertEqual(self.service.stats()['api_calls'], 2)
-        self.assertEqual(self.service.stats()['max_calls'], 100)
+        self.assertNotIn('max_calls', self.service.stats())
 
     def test_cache_expires_at_signal_transition(self):
         self.client.fetch.return_value['ntPdsgRmdrCs'] = 30

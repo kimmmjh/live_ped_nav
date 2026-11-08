@@ -8,14 +8,14 @@ import {
   maxVisibleLines,
 } from "../mobile/src/walkNetwork.ts";
 
-const sourceUrl = new URL("../data/seoul_ped_network.geojson", import.meta.url);
-const databaseUrl = new URL("../mobile/assets/walk_network_seoul_v1.db", import.meta.url);
+const sourceUrl = new URL("../data/ped_network_seoul.geojson", import.meta.url);
+const databaseUrl = new URL("../mobile/assets/walk_network_seoul_v2.db", import.meta.url);
 const source = JSON.parse(readFileSync(sourceUrl, "utf8"));
-const roads = source.features.flatMap((feature, id) => {
+const roads = source.features.flatMap((feature) => {
   if (feature.geometry.type !== "LineString") return [];
   const coordinates = feature.geometry.coordinates;
   return [{
-    id,
+    id: feature.properties.lnkg_id,
     coordinates,
     west: Math.min(...coordinates.map((point) => point[0])),
     east: Math.max(...coordinates.map((point) => point[0])),
@@ -23,6 +23,7 @@ const roads = source.features.flatMap((feature, id) => {
     north: Math.max(...coordinates.map((point) => point[1])),
   }];
 });
+const featuresById = new Map(source.features.filter(f => f.geometry.type === "LineString").map(f => [f.properties.lnkg_id, f]));
 const sqlite = new DatabaseSync(databaseUrl, { readOnly: true });
 let queryCount = 0;
 let queryPlan;
@@ -61,11 +62,11 @@ async function check(region) {
   assert.equal(layer.status, expected.length > maxVisibleLines ? "dense" : "ready");
   assert.deepEqual(
     layer.geojson.features.map((feature) => feature.id),
-    expected.length > maxVisibleLines ? [] : expected.map((road) => road.id),
+    expected.length > maxVisibleLines ? [] : expected.map((road) => road.id).sort((a, b) => a - b),
     "Indexed results must match a full source scan without duplicates or omissions",
   );
   for (const feature of layer.geojson.features) {
-    assert.deepEqual(feature.geometry.coordinates, source.features[feature.id].geometry.coordinates);
+    assert.deepEqual(feature.geometry.coordinates, featuresById.get(feature.id).geometry.coordinates);
   }
   return { layer, matches: expected.length };
 }
@@ -115,7 +116,7 @@ try {
   // Every district must be represented and queryable, including outside Seodaemun.
   const districts = new Map();
   for (const road of roads) {
-    const district = source.features[road.id].properties.sgg_nm;
+    const district = featuresById.get(road.id).properties.sgg_nm;
     if (!districts.has(district)) districts.set(district, road);
   }
   assert.equal(districts.size, 25);
