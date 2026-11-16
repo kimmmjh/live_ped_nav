@@ -53,6 +53,39 @@ class SignalTests(unittest.TestCase):
         self.assertEqual(self.client.fetch.call_count, 105)
         self.assertEqual(self.service.stats()['api_calls'], 105)
 
+    def test_invalid_data_is_retried_immediately_and_counted(self):
+        valid = self.client.fetch.return_value.copy()
+        invalid = {**valid, 'ntPdsgStatNm': 'unexpected'}
+        self.client.fetch.side_effect = [invalid, valid]
+        code, body = self.service.get('1')
+        self.assertEqual(code, 200)
+        self.assertEqual(body['signals'][0]['status'], 'green')
+        self.assertEqual(self.service.calls, 2)
+        self.service.get('1')
+        self.assertEqual(self.client.fetch.call_count, 2)
+
+    def test_repeated_invalid_data_has_bounded_retry_and_seven_second_cache(self):
+        self.client.fetch.return_value['ntPdsgStatNm'] = 'unexpected'
+        self.service.get('1')
+        self.assertEqual(self.client.fetch.call_count, 2)
+        self.now += 6
+        self.service.get('1')
+        self.assertEqual(self.client.fetch.call_count, 2)
+        self.now += 1
+        self.service.get('1')
+        self.assertEqual(self.client.fetch.call_count, 4)
+
+    def test_invalid_retry_honors_upstream_rate_limit(self):
+        invalid = {**self.client.fetch.return_value, 'trsmUtcTime': None}
+        self.client.fetch.side_effect = [invalid, DataError('secret', 60)]
+        code, body = self.service.get('1')
+        self.assertEqual(code, 429)
+        self.assertEqual(body['retry_after'], 60)
+        self.assertEqual(self.service.calls, 2)
+        self.now += 2
+        self.assertEqual(self.service.get('2')[0], 429)
+        self.assertEqual(self.client.fetch.call_count, 2)
+
     def test_mock_never_calls_upstream(self):
         self.service.mock = True
         self.assertTrue(self.service.get('1')[1]['mock'])

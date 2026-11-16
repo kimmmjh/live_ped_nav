@@ -10,6 +10,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 from server.places import PlaceService
+from server.routing import RouteService
 
 from dotenv import load_dotenv
 from demos.live_signal_map import Client, DataError, SIGNAL_URL, signal_snapshot
@@ -17,9 +18,26 @@ from demos.live_signal_map import Client, DataError, SIGNAL_URL, signal_snapshot
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def invalid_snapshot(snapshot):
+    """Match the mobile invalid-data label; absent/expired signals are not invalid."""
+    for signal in snapshot['signals']:
+        age = snapshot['data_age_seconds']
+        remaining = signal['remaining_seconds']
+        raw = signal.get('raw_state')
+        if age is None or not math.isfinite(age) or age < 0:
+            return True
+        if remaining is not None and (not math.isfinite(remaining) or remaining < 0):
+            return True
+        if raw not in (None, '', 'protected-Movement-Allowed', 'stop-And-Remain'):
+            return True
+    return False
+
+
 def cache_lifetime(row, now):
     snapshot = signal_snapshot(row, now, 30)
     signals = snapshot['signals']
+    if invalid_snapshot(snapshot):
+        return 7
     if not snapshot['fresh'] or not signals or any(s['status'] == 'unknown' for s in signals):
         return 2
     boundaries = [s['remaining_seconds'] for s in signals if s['remaining_seconds'] is not None]
@@ -50,8 +68,9 @@ class SignalService:
                 row = body
             else:
                 if now < self.blocked_until:
-                    return 429, {'error': '신호 API 재호출 대기 중입니다.',
-                                 'retry_after': math.ceil(self.blocked_until - now)}
+                    retry = math.ceil(self.blocked_until - now)
+                    return 429, {'error': f'신호 API 재호출까지 {retry}초 대기 중입니다.',
+                                 'retry_after': retry}
                 if self.mock:
                     row = {'trsmUtcTime': now * 1000, 'ntPdsgStatNm': 'stop-And-Remain',
                            'ntPdsgRmdrCs': 200, 'etPdsgStatNm': 'protected-Movement-Allowed',
@@ -60,6 +79,11 @@ class SignalService:
                     self.calls += 1
                     try:
                         row = self.client.fetch(SIGNAL_URL, identity)
+                        # Retry invalid data once immediately, without serving the bad cache.
+                        # Keep this bounded if the upstream repeatedly sends the same bad row.
+                        if invalid_snapshot(signal_snapshot(row, self.clock(), 30)):
+                            self.calls += 1
+                            row = self.client.fetch(SIGNAL_URL, identity)
                     except DataError as error:
                         retry = max(10, error.retry_after)
                         # Do not forward upstream text or request URLs to the mobile app.
@@ -84,13 +108,15 @@ class SignalService:
         return {'ok': True, 'mock': self.mock, 'api_calls': self.calls}
 
 
-def make_handler(service, places=None):
+def make_handler(service, places=None, routing=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             path = urlsplit(self.path).path
             match = re.fullmatch(r'/signals/(\d+)', path)
             if path == '/health':
                 code, body = 200, service.stats()
+            elif path == '/routes':
+                code, body = routing.get(parse_qs(urlsplit(self.path).query)) if routing else (503, {'error': '경로 검색 설정이 없습니다.'})
             elif path == '/places/search':
                 query = parse_qs(urlsplit(self.path).query).get('q', [''])[0]
                 code, body = places.search(query) if places else (503, {'error': '장소 검색 설정이 없습니다.'})
@@ -127,7 +153,7 @@ def main():
     service = SignalService(Client(key, None), [row['id'] for row in catalog['locations']],
                             mock=args.mock)
     places = PlaceService(os.getenv('NAVER_SEARCH_CLIENT_ID'), os.getenv('NAVER_SEARCH_CLIENT_SECRET'))
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(service, None if args.mock else places))
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(service, None if args.mock else places, RouteService()))
     print(f'Signal proxy http://{args.host}:{args.port} (mock={args.mock})', flush=True)
     try:
         server.serve_forever()

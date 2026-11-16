@@ -48,3 +48,6 @@ assert.equal(isInvalidSignalData(signal, { ...snapshot, data_age_seconds: -1 }),
 assert.equal(isInvalidSignalData({ ...unknown, raw_state: 'unexpected' }, snapshot), true);
 assert.equal(isInvalidSignalData(unknown, { ...snapshot, signals: [] }), false);
 console.log('Invalid data classification tests passed');
+
+assert.equal(nextPollMs({ ...snapshot, data_age_seconds: null }, 0), 7000);
+assert.equal(nextPollMs({ ...snapshot, signals: [{ ...signal, raw_state: "unexpected", remaining_seconds: 90 }] }, 0), 7000);

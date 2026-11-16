@@ -48,6 +48,7 @@ export function displaySignal(signal: Signal, fresh: boolean, elapsed: number, e
 }
 
 export function nextPollMs(data: Snapshot, requestMs: number) {
+  if (data.signals.some(s => isInvalidSignalData(s, data))) return 7000;
   if (!data.fresh || !data.signals.length || data.signals.some(s => s.status === "unknown")) return 2000;
   // A valid countdown is followed to its end, even when it exceeds 30 seconds.
   // Directions without a countdown require a separate retry schedule.

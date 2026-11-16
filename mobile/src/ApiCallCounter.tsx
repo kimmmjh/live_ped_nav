@@ -53,13 +53,16 @@ export function ApiCallCounter() {
     stats ? (stats.mock ? "모의 모드" : null) : "연결 중…";
 
   return <View style={styles.panel} pointerEvents="none">
-    <Text style={styles.title}>T-Data 호출 {stats ? `${stats.api_calls}` : "—"}</Text>
+    <View style={styles.row}><Text style={styles.title}>T-Data 호출 횟수</Text>
+      <Text style={styles.value}>{stats ? `${stats.api_calls}회` : "—"}</Text></View>
     {note && <Text style={styles.note}>{note}</Text>}
   </View>;
 }
 
 const styles = StyleSheet.create({
-  panel: { position: "absolute", top: 60, left: 12, backgroundColor: "white", padding: 10, borderRadius: 10 },
-  title: { fontSize: 13, fontWeight: "700", color: "#0f172a" },
-  note: { marginTop: 3, fontSize: 11, color: "#64748b" },
+  panel: { paddingVertical: 4 },
+  row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  value: { fontSize: 18, fontWeight: "700", color: "#6d28d9" },
+  title: { fontSize: 16, fontWeight: "600", color: "#0f172a" },
+  note: { marginTop: 3, fontSize: 12, color: "#64748b" },
 });

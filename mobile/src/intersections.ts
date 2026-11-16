@@ -12,3 +12,5 @@ export function visibleIntersections(region: Region) {
     Math.abs(point.longitude - region.longitude) <= region.longitudeDelta / 2);
   return { locations: locations.length > 100 ? [] : locations, dense: locations.length > 100 };
 }
+
+export const allIntersections: Intersection[] = catalog.locations;

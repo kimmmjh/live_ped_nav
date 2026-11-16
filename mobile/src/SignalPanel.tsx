@@ -43,7 +43,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
         if (!active) return;
         if (!response.ok) {
           const retry = Number(data.retry_after);
-          if (Number.isFinite(retry)) delay = Math.max(10000, retry * 1000);
+          if (Number.isFinite(retry) && retry > 0) delay = Math.max(1000, retry * 1000);
           setSnapshot(null);
           setEvidence({});
           setError(typeof data.error === "string" ? data.error : "신호 조회에 실패했습니다.");
@@ -129,7 +129,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
 }
 
 const styles = StyleSheet.create({
-  panel: { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", padding: 20, paddingBottom: 36, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  panel: { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", padding: 20, paddingBottom: 72, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   title: { fontSize: 19, fontWeight: "700", flex: 1 },
   close: { padding: 12 },

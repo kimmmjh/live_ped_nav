@@ -1,0 +1,213 @@
+"""Distance-only walking routes on the bundled v2 network; no external API calls."""
+from collections import defaultdict
+from contextlib import closing
+import heapq
+import json
+import math
+from pathlib import Path
+import sqlite3
+import threading
+
+DEFAULT_DB = Path(__file__).resolve().parents[1] / 'mobile/assets/walk_network_seoul_v2.db'
+# Local metric approximation for Seoul, used only for projecting onto a polyline.
+X_SCALE, Y_SCALE = 111320 * math.cos(math.radians(37.57)), 111320
+MAX_SNAP_METERS = 200
+
+
+def distance(a, b):
+    return math.hypot((a[0] - b[0]) * X_SCALE, (a[1] - b[1]) * Y_SCALE)
+
+
+def cumulative(coords):
+    values = [0.0]
+    for a, b in zip(coords, coords[1:]):
+        values.append(values[-1] + distance(a, b))
+    return values
+
+
+def point_at(coords, lengths, position):
+    for i in range(1, len(coords)):
+        if position <= lengths[i]:
+            span = lengths[i] - lengths[i - 1]
+            t = (position - lengths[i - 1]) / span if span else 0
+            return [coords[i - 1][j] + t * (coords[i][j] - coords[i - 1][j]) for j in (0, 1)]
+    return list(coords[-1])
+
+
+def slice_line(coords, start, end):
+    if start > end:
+        return list(reversed(slice_line(coords, end, start)))
+    lengths = cumulative(coords)
+    lo, hi = start * lengths[-1], end * lengths[-1]
+    return [point_at(coords, lengths, lo)] + [list(p) for p, d in zip(coords, lengths) if lo < d < hi] + [point_at(coords, lengths, hi)]
+
+
+def project(point, coords):
+    lengths = cumulative(coords)
+    best = (math.inf, 0.0, coords[0])
+    for i, (a, b) in enumerate(zip(coords, coords[1:])):
+        dx, dy = (b[0] - a[0]) * X_SCALE, (b[1] - a[1]) * Y_SCALE
+        px, py = (point[0] - a[0]) * X_SCALE, (point[1] - a[1]) * Y_SCALE
+        square = dx * dx + dy * dy
+        t = max(0, min(1, (px * dx + py * dy) / square)) if square else 0
+        xy = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+        fraction = (lengths[i] + t * (lengths[i + 1] - lengths[i])) / lengths[-1] if lengths[-1] else 0
+        candidate = (distance(point, xy), fraction, xy)
+        if candidate[0] < best[0]:
+            best = candidate
+    return best
+
+
+class RouteError(Exception):
+    pass
+
+
+class WalkingGraph:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.edges = {}
+        self.adjacency = defaultdict(list)
+        # No dependency on the original NODE file: shared endpoint IDs define connectivity.
+        with closing(self.connect()) as db:
+            for identity, u, v, length, crosswalk, raw in db.execute(
+                    'SELECT id,bgng_lnkg_id,end_lnkg_id,lnkg_len,crswk,coordinates FROM roads'):
+                if not math.isfinite(length) or length < 0:
+                    raise ValueError('Invalid edge length')
+                if length == 0:
+                    length = cumulative(json.loads(raw))[-1]
+                self.edges[identity] = (u, v, length, crosswalk, raw)
+                self.adjacency[u].append((v, length, identity, 0.0, 1.0))
+                self.adjacency[v].append((u, length, identity, 1.0, 0.0))
+
+    def connect(self):
+        return sqlite3.connect(self.path.resolve().as_uri() + '?mode=ro', uri=True)
+
+    def snap(self, point):
+        lon, lat = point
+        dx, dy = MAX_SNAP_METERS / X_SCALE, MAX_SNAP_METERS / Y_SCALE
+        west, east, south, north = lon - dx, lon + dx, lat - dy, lat + dy
+        cells = [f'{x}:{y}' for x in range(math.floor(west / .002), math.floor(east / .002) + 1)
+                 for y in range(math.floor(south / .002), math.floor(north / .002) + 1)]
+        with closing(self.connect()) as db:
+            candidates = db.execute(f'''SELECT id FROM roads WHERE id IN (
+                SELECT road_id FROM road_cells WHERE cell_id IN ({','.join('?' for _ in cells)}))
+                AND east >= ? AND west <= ? AND north >= ? AND south <= ? ORDER BY id''',
+                [*cells, west, east, south, north]).fetchall()
+        best = None
+        for (identity,) in candidates:
+            gap, fraction, xy = project(point, json.loads(self.edges[identity][4]))
+            if best is None or gap < best['distance_m']:
+                best = dict(link_id=identity, fraction=fraction, coordinates=xy, distance_m=gap)
+        if best is None or best['distance_m'] > MAX_SNAP_METERS:
+            raise RouteError('선택한 장소 근처에 보행로가 없습니다. 다른 위치를 선택해 주세요.')
+        return best
+
+    def route(self, origin, destination, penalties=None):
+        penalties = penalties or {}
+        start, end = self.snap(origin), self.snap(destination)
+        extra = defaultdict(list)
+        for snap, virtual in ((start, -1), (end, -2)):
+            u, v, length, _, _ = self.edges[snap['link_id']]
+            f = snap['fraction']
+            for node, fraction in ((u, 0.0), (v, 1.0)):
+                cost = abs(f - fraction) * length
+                extra[virtual].append((node, cost, snap['link_id'], f, fraction))
+                extra[node].append((virtual, cost, snap['link_id'], fraction, f))
+        if start['link_id'] == end['link_id']:
+            cost = abs(start['fraction'] - end['fraction']) * self.edges[start['link_id']][2]
+            extra[-1].append((-2, cost, start['link_id'], start['fraction'], end['fraction']))
+        # Dijkstra avoids assuming the source length is always >= straight-line distance.
+        costs, previous, queue = {-1: 0.0}, {}, [(0.0, -1)]
+        while queue:
+            cost, node = heapq.heappop(queue)
+            if cost != costs[node]:
+                continue
+            if node == -2:
+                break
+            for neighbor, weight, identity, a, b in (*self.adjacency.get(node, ()), *extra.get(node, ())):
+                total = cost + weight * penalties.get(identity, 1.0)
+                if total < costs.get(neighbor, math.inf):
+                    costs[neighbor] = total
+                    previous[neighbor] = (node, identity, a, b)
+                    heapq.heappush(queue, (total, neighbor))
+        if -2 not in costs:
+            raise RouteError('두 장소를 연결하는 보행 경로를 찾지 못했습니다. 다른 위치를 선택해 주세요.')
+        steps, node = [], -2
+        while node != -1:
+            parent, identity, a, b = previous[node]
+            steps.append((identity, a, b))
+            node = parent
+        coords, links, crosswalks = [], [], []
+        actual_distance = 0.0
+        for identity, a, b in reversed(steps):
+            if abs(a - b) < 1e-12:
+                continue
+            edge = self.edges[identity]
+            actual_distance += abs(a - b) * edge[2]
+            segment = slice_line(json.loads(edge[4]), a, b)
+            # Reject inconsistent endpoint geometry rather than drawing a shortcut.
+            if coords and distance(coords[-1], segment[0]) > 3:
+                raise RouteError('보행로 연결 좌표가 일치하지 않아 경로를 표시할 수 없습니다.')
+            coords.extend(segment if not coords else segment[1:])
+            if edge[3]:
+                crosswalks.append(segment)
+            links.append({'id': identity, 'crswk': edge[3], 'from_fraction': a, 'to_fraction': b})
+        if len(coords) < 2:
+            coords = [start['coordinates'], end['coordinates']]
+        return {'distance_m': round(actual_distance, 1), 'coordinates': coords, 'links': links, 'crosswalks': crosswalks,
+                'snapped_origin': start, 'snapped_destination': end}
+
+
+    def alternatives(self, origin, destination, count=4):
+        first = self.route(origin, destination)
+        routes = [first]
+        seen = {tuple((link['id'], link['from_fraction'], link['to_fraction']) for link in first['links'])}
+        penalties = {}
+        candidate = first
+        for _ in range(12):
+            if len(routes) >= count or first['distance_m'] == 0:
+                break
+            for link in candidate['links']:
+                penalties[link['id']] = penalties.get(link['id'], 1.0) + 0.8
+            candidate = self.route(origin, destination, penalties)
+            signature = tuple((link['id'], link['from_fraction'], link['to_fraction']) for link in candidate['links'])
+            if signature in seen:
+                continue
+            seen.add(signature)
+            # Discard near-identical candidates and excessive detours.
+            ids = {link['id'] for link in candidate['links']}
+            if candidate['distance_m'] > first['distance_m'] * 1.8 + 100:
+                continue
+            if any(sum(abs(link['to_fraction'] - link['from_fraction']) * self.edges[link['id']][2]
+                       for link in old['links'] if link['id'] in ids) /
+                   max(old['distance_m'], 1) > 0.95 for old in routes):
+                continue
+            routes.append(candidate)
+        return sorted(routes, key=lambda route: route['distance_m'])
+
+
+class RouteService:
+    def __init__(self, path=DEFAULT_DB):
+        self.path, self.graph = path, None
+        self.lock = threading.Lock()
+
+    def get(self, params):
+        try:
+            values = [float(params[key][0]) for key in ('origin_lon', 'origin_lat', 'destination_lon', 'destination_lat')]
+            if not all(math.isfinite(v) and abs(v) <= (180 if i % 2 == 0 else 90) for i, v in enumerate(values)):
+                raise ValueError('Invalid coordinate')
+        except (ValueError, KeyError, TypeError, IndexError):
+            return 400, {'error': '출발·도착 좌표가 올바르지 않습니다.'}
+        if not self.lock.acquire(blocking=False):
+            return 503, {'error': '다른 경로를 계산 중입니다. 잠시 후 다시 시도해 주세요.'}
+        try:
+            if self.graph is None:
+                self.graph = WalkingGraph(self.path)
+            routes = self.graph.alternatives(values[:2], values[2:])
+            return 200, {**routes[0], 'routes': routes}
+        except RouteError as error:
+            return 404, {'error': str(error)}
+        except (OSError, sqlite3.Error, ValueError):
+            return 503, {'error': '보행 경로 데이터를 불러오지 못했습니다.'}
+        finally:
+            self.lock.release()
