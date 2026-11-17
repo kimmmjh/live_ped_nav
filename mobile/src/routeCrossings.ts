@@ -7,6 +7,7 @@ export const directionNames: Record<string, string> = { nt: '북', ne: '북동',
 const directions = Object.keys(directionNames);
 export type RouteCrossing = {
   key: string; coordinates: Coord[]; center: Coord; along: number; endAlong: number;
+  source?: 'facility_candidate'; facilityName?: string; hasSignal?: boolean;
   intersection?: Intersection; direction?: string;
 };
 
@@ -44,7 +45,7 @@ export function routeCrossings(route: WalkingRoute | undefined, catalog: Interse
     }
     lines.push([...line]);
   }
-  return lines.map((line, index) => {
+  const tagged: RouteCrossing[] = lines.map((line, index) => {
     const a = line[0], b = line.at(-1)!;
     const center: Coord = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const candidates = catalog.map(point => ({ point, distance: meters(center, [point.longitude, point.latitude]) }))
@@ -56,9 +57,16 @@ export function routeCrossings(route: WalkingRoute | undefined, catalog: Interse
       along: projectProgress(a, route.coordinates).along, endAlong: projectProgress(b, route.coordinates).along, intersection,
       direction: intersection ? clockwiseDirection(line, [intersection.longitude, intersection.latitude]) : undefined };
   });
+  const facilities: RouteCrossing[] = (route.crosswalk_candidates ?? []).filter(point =>
+    !tagged.some(crossing => projectProgress([point.longitude, point.latitude], crossing.coordinates).gap <= 8)
+  ).map(point => ({ key: `facility-${point.id}`, coordinates: [], center: [point.longitude, point.latitude],
+    along: point.along_m, endAlong: point.along_m, source: 'facility_candidate',
+    facilityName: point.intersection_name, hasSignal: point.has_signal === 1 }));
+  return [...tagged, ...facilities].sort((a, b) => a.along - b.along);
 }
 
 export function crossingDirection(crossing: RouteCrossing, snapshot?: Snapshot, nearbyLinkCount?: number) {
+  if (crossing.source === 'facility_candidate') return undefined;
   if (!snapshot) return crossing.direction;
   const signals = snapshot.signals.filter(s => directionNames[s.direction] && s.raw_state != null && s.raw_state !== '');
   // Conservative single-crossing candidate: only one tagged link nearby AND one API direction.

@@ -33,3 +33,11 @@ assert.equal(crossingDirection(crossings[0],snapshot,1),'nt');
 assert.equal(crossingDirection(crossings[0],snapshot,4),undefined,'One API direction must not imply one physical crossing');
 assert.equal(crossingDirection(crossings[0],{signals:[...snapshot.signals,{direction:'et',raw_state:'stop-And-Remain'}]},4),'et');
 console.log('Crossing geometry, reversal, ambiguous centers, split links and singleton matching passed');
+const facilityRoute = { ...route, crosswalks: [], crosswalk_candidates: [{id:'facility-1',longitude:126.94,latitude:37.5702,
+  intersection_name:'Test',has_signal:1,along_m:12,status:'unverified'}] };
+const facility = routeCrossings(facilityRoute,[intersection])[0];
+assert.equal(facility.source,'facility_candidate');
+assert.equal(facility.intersection,undefined);
+assert.equal(crossingDirection(facility,snapshot,1),undefined,'Point candidates must not invent a signal direction');
+assert.equal(routeCrossings({...facilityRoute,crosswalks:[north]},[intersection]).length,1,'Do not duplicate an existing tagged crossing');
+console.log('Facility candidates remain unverified and avoid tagged duplicates');

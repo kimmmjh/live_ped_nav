@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import type { Place } from "./PlaceSearch";
 
 export type WalkingRoute = {
+  crosswalk_candidates?: { id: string; intersection_name: string; has_signal: number; longitude: number; latitude: number;
+    tgis_intersection_id: string; road_id: number; distance_m: number; along_m: number; status: 'unverified' }[];
   crosswalks: [number, number][][];
   distance_m: number;
   coordinates: [number, number][];

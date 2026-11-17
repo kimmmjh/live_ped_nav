@@ -69,6 +69,7 @@ class WalkingGraph:
         self.adjacency = defaultdict(list)
         # No dependency on the original NODE file: shared endpoint IDs define connectivity.
         with closing(self.connect()) as db:
+            self.has_facilities = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crosswalk_road_candidates'").fetchone() is not None
             for identity, u, v, length, crosswalk, raw in db.execute(
                     'SELECT id,bgng_lnkg_id,end_lnkg_id,lnkg_len,crswk,coordinates FROM roads'):
                 if not math.isfinite(length) or length < 0:
@@ -155,8 +156,40 @@ class WalkingGraph:
         if len(coords) < 2:
             coords = [start['coordinates'], end['coordinates']]
         return {'distance_m': round(actual_distance, 1), 'coordinates': coords, 'links': links, 'crosswalks': crosswalks,
+                'crosswalk_candidates': self.facility_candidates(links),
                 'snapped_origin': start, 'snapped_destination': end}
 
+
+    def facility_candidates(self, links):
+        """Point proximity is a review candidate, never a confirmed crossing or signal."""
+        if not self.has_facilities or not links:
+            return []
+        matches = defaultdict(list)
+        identities = list({link['id'] for link in links})
+        with closing(self.connect()) as db:
+            db.row_factory = sqlite3.Row
+            for offset in range(0, len(identities), 500):
+                chunk = identities[offset:offset + 500]
+                for row in db.execute(f"""SELECT f.id, f.intersection_name, f.has_signal,
+                    f.longitude, f.latitude, f.tgis_intersection_id, c.road_id, c.distance_m, c.fraction, c.rank
+                    FROM crosswalk_road_candidates c JOIN crosswalk_facilities f ON f.id=c.facility_id
+                    WHERE c.road_id IN ({','.join('?' for _ in chunk)})""", chunk):
+                    matches[row['road_id']].append(dict(row))
+        candidates, along = {}, 0.0
+        for link in links:
+            a, b = link['from_fraction'], link['to_fraction']
+            full_length = cumulative(json.loads(self.edges[link['id']][4]))[-1]
+            for candidate in matches[link['id']]:
+                fraction = candidate['fraction']
+                if not min(a, b) <= fraction <= max(a, b):
+                    continue
+                candidate = {**candidate, 'along_m': along + abs(fraction - a) * full_length,
+                             'status': 'unverified'}
+                old = candidates.get(candidate['id'])
+                if old is None or (candidate['distance_m'], candidate['rank']) < (old['distance_m'], old['rank']):
+                    candidates[candidate['id']] = candidate
+            along += abs(b - a) * full_length
+        return sorted(candidates.values(), key=lambda item: item['along_m'])
 
     def alternatives(self, origin, destination, count=4):
         first = self.route(origin, destination)

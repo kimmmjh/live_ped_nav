@@ -1,0 +1,2 @@
+# Only needed for importing projected T-GIS facility coordinates.
+pyproj>=3.6,<4

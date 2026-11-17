@@ -181,7 +181,8 @@ function WalkMap() {
         {crossings.map((crossing, index) => <NaverMapMarkerOverlay key={crossing.key}
           latitude={crossing.center[1]} longitude={crossing.center[0]} width={20} height={28} zIndex={200}
           isForceShowIcon={true} isHideCollidedMarkers={false} isHideCollidedSymbols={false}
-          image={require("./assets/signal-marker-selected.png")} anchor={{ x: 0.5, y: 1 }}
+          image={crossing.source === 'facility_candidate' ? undefined : require("./assets/signal-marker-selected.png")}
+          tintColor={crossing.source === 'facility_candidate' ? "#d97706" : undefined} anchor={{ x: 0.5, y: 1 }}
           caption={{ text: `${index + 1}. ${crossingLabel(crossing, crossingResponses[crossing.intersection?.id ?? ''], signalNow, crossingCounts[crossing.intersection?.id ?? ''])} · 자동매칭`, textSize: 11 }}
           onTap={() => { setSelected(null); map.current?.animateCameraTo({ latitude: crossing.center[1], longitude: crossing.center[0], zoom: 18 }); }} />)}
         {routeCoords.length >= 2 && <NaverMapPolylineOverlay coords={routeCoords} width={6} color="#9333ea" zIndex={100} />}

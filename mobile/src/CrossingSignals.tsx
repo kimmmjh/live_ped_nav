@@ -5,6 +5,7 @@ import type { CrossingResponse } from './useRouteCrossingSignals';
 import { isInvalidSignalData } from './signalTiming';
 
 export function crossingLabel(crossing: RouteCrossing, response: CrossingResponse | undefined, now: number, count?: number) {
+  if (crossing.source === 'facility_candidate') return crossing.hasSignal ? '횡단 후보 · 신호 연결 미확인' : '횡단 후보 · 보행등 없음';
   if (!crossing.intersection) return '신호 연결 미확인';
   if (response?.error) return response.error;
   if (!response?.data) return '신호 조회 중…';
@@ -27,11 +28,11 @@ export function CrossingSignals({ crossings, responses, counts, now, onSelect }:
 }) {
   return <View style={styles.panel}>
     <Text style={styles.note}>경로 횡단보도 · 자동 매칭(미검증)</Text>
-    {!crossings.length ? <Text style={styles.note}>이 경로에서 횡단보도 태그를 찾지 못했습니다.</Text> :
+    {!crossings.length ? <Text style={styles.note}>이 경로에서 횡단보도 태그나 시설 후보를 찾지 못했습니다.</Text> :
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         {crossings.map((crossing, index) => <Pressable key={crossing.key} style={styles.card} accessibilityRole="button"
           onPress={() => onSelect(crossing)}>
-          <Text numberOfLines={1} style={styles.name}>{index + 1}. {crossing.intersection?.name ?? '횡단보도'}</Text>
+          <Text numberOfLines={1} style={styles.name}>{index + 1}. {crossing.facilityName || crossing.intersection?.name || '횡단보도'}</Text>
           <Text style={styles.value}>{crossingLabel(crossing, responses[crossing.intersection?.id ?? ''], now, counts[crossing.intersection?.id ?? ''])}</Text>
         </Pressable>)}
       </ScrollView>}
