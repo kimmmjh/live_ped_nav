@@ -1,0 +1,13 @@
+# Generated native projects (Continuous Native Generation)
+/android/
+/ios/
+
+# Dependencies and Expo caches
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Local env files
+.env*.local
