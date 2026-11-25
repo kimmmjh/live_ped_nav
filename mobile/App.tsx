@@ -3,8 +3,6 @@ import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, Text, View }
 import { NaverMapView, NaverMapPolylineOverlay, NaverMapMarkerOverlay, type NaverMapViewRef } from "@mj-studio/react-native-naver-map";
 import { naverRegionToCenter } from "./src/mapRegion";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
-import { useFonts } from "expo-font";
-import { StatusBar } from "expo-status-bar";
 import { emptyWalkLayer, loadWalkLayer } from "./src/walkNetwork";
 import { visibleIntersections, allIntersections, type Intersection } from "./src/intersections";
 import { SignalPanel } from "./src/SignalPanel";
@@ -23,19 +21,7 @@ import { CrossingSignals, crossingLabel } from "./src/CrossingSignals";
 
 import { RouteCards } from "./src/RouteCards";
 import { WalkingGuide } from "./src/WalkingGuide";
-import { ActionButton } from "./src/ActionButton";
-import { color, fontFamily, radius, type, ui } from "./src/uiTheme";
 import type { Fix } from "./src/walkingGuidance";
-
-const fonts = [{
-  fontFamily,
-  fontDefinitions: [
-    { path: require("./assets/fonts/Pretendard-Regular.otf"), weight: 400 },
-    { path: require("./assets/fonts/Pretendard-Medium.otf"), weight: 500 },
-    { path: require("./assets/fonts/Pretendard-SemiBold.otf"), weight: 600 },
-    { path: require("./assets/fonts/Pretendard-Bold.otf"), weight: 700 },
-  ],
-}];
 
 const initialRegion = {
   latitude: 37.57,
@@ -45,9 +31,6 @@ const initialRegion = {
 };
 
 export default function App() {
-  const [fontsLoaded, fontError] = useFonts(fonts);
-  if (!fontsLoaded && !fontError) return null;
-
   return (
     <SQLiteProvider
       databaseName="walk_network_seoul_v2.db"
@@ -171,7 +154,6 @@ function WalkMap() {
 
   return (
     <View style={styles.container}>
-      <StatusBar style="dark" />
       <NaverMapView
         ref={map}
         style={styles.map}
@@ -203,7 +185,7 @@ function WalkMap() {
           tintColor={crossing.source === 'facility_candidate' ? "#d97706" : undefined} anchor={{ x: 0.5, y: 1 }}
           caption={{ text: `${index + 1}. ${crossingLabel(crossing, crossingResponses[crossing.intersection?.id ?? ''], signalNow, crossingCounts[crossing.intersection?.id ?? ''])} · 자동매칭`, textSize: 11 }}
           onTap={() => { setSelected(null); map.current?.animateCameraTo({ latitude: crossing.center[1], longitude: crossing.center[0], zoom: 18 }); }} />)}
-        {routeCoords.length >= 2 && <NaverMapPolylineOverlay coords={routeCoords} width={6} color={color.route} zIndex={100} />}
+        {routeCoords.length >= 2 && <NaverMapPolylineOverlay coords={routeCoords} width={6} color="#9333ea" zIndex={100} />}
         {guiding && position?.key === guideKey && <NaverMapMarkerOverlay
           latitude={position.fix.latitude} longitude={position.fix.longitude} width={22} height={28}
           tintColor="#0891b2" caption={{ text: "현재 위치", textSize: 12 }} />}
@@ -214,33 +196,35 @@ function WalkMap() {
         {destination && <NaverMapMarkerOverlay latitude={destination.latitude} longitude={destination.longitude}
           tintColor="#dc2626" caption={{ text: "도착", textSize: 14 }} />}
       </NaverMapView>
-      <Pressable accessibilityRole="button" accessibilityLabel="설정 열기"
-        style={({ pressed }) => [ui.card, ui.floating, styles.settingsButton, pressed && ui.pressed]}
+      <Pressable accessibilityRole="button" accessibilityLabel="설정 열기" style={styles.settingsButton}
         onPress={() => { Keyboard.dismiss(); setSettingsOpen(true); }}>
         <Text style={styles.settingsLabel}>⚙ 설정</Text>
       </Pressable>
       {(searchOpen || origin || destination) && <Pressable accessibilityRole="button" accessibilityLabel="경로 메뉴 닫기"
-        style={({ pressed }) => [ui.card, ui.floating, styles.closeRoute, pressed && ui.pressed]} onPress={() => {
+        style={styles.closeRoute} onPress={() => {
           Keyboard.dismiss(); setOrigin(null); setDestination(null); setSelected(null);
           setActiveGuide(null); setPosition(null); setSearchOpen(false);
           setRouteChoice({ key: "", index: 0 }); setSearchVersion(value => value + 1);
         }}><Text style={styles.closeRouteText}>×</Text></Pressable>}
-      {(routeLoading || routeError || route) && !selected && !guiding && <View style={[styles.routeInfo, (routeLoading || routeError) && styles.routeFeedback]}>
+      {(routeLoading || routeError || route) && !selected && !guiding && <View style={[styles.routeInfo, (routeLoading || routeError) ? { padding: 14, backgroundColor: "white", borderRadius: 12 } : null]}>
         {route && <CrossingSignals crossings={crossings} responses={crossingResponses} counts={crossingCounts} now={signalNow}
           onSelect={crossing => map.current?.animateCameraTo({ latitude: crossing.center[1], longitude: crossing.center[0], zoom: 18 })} />}
-        {routeLoading ? <Text style={type.body}>도보 경로 찾는 중…</Text> : routeError ? <>
-          <Text style={ui.error}>{routeError}</Text>
-          <ActionButton label="다시 시도" variant="secondary" onPress={retry} style={styles.retry} />
+        {routeLoading ? <Text>도보 경로 찾는 중…</Text> : routeError ? <>
+          <Text style={styles.routeError}>{routeError}</Text>
+          <Pressable accessibilityRole="button" onPress={retry} style={styles.retry}><Text>다시 시도</Text></Pressable>
         </> : routes && <RouteCards key={requestKey} routes={routes} selectedIndex={routeIndex}
           onSelect={index => { setRouteChoice({ key: requestKey, index }); setSelected(null); }} />}
       </View>}
       {route && !selected && !guiding && <View style={styles.startBar}>
-        <ActionButton label={`경로 ${routeIndex + 1} 안내 시작`} style={styles.startButton}
+        <Pressable accessibilityRole="button" accessibilityLabel={`경로 ${routeIndex + 1} 안내 시작`}
           onPress={() => {
             Keyboard.dismiss();
             pendingGuideZoom.current = guideKey;
             setActiveGuide(guideKey); setSelected(null);
-          }} />
+          }}
+          style={({ pressed }) => [styles.startButton, pressed && { opacity: 0.8 }]}>
+          <Text style={styles.startLabel}>경로 {routeIndex + 1} 안내 시작</Text>
+        </Pressable>
       </View>}
       <PlaceSearch key={searchVersion} onSearchOpen={setSearchOpen} origin={origin} destination={destination} onSwap={() => {
         setOrigin(destination);
@@ -257,8 +241,8 @@ function WalkMap() {
         map.current?.animateCameraTo({ latitude: place.latitude, longitude: place.longitude, zoom: 16 });
       }} />
       {message && (
-        <View style={[ui.card, ui.floating, styles.notice]} pointerEvents="none">
-          <Text style={type.body}>{message}</Text>
+        <View style={styles.notice} pointerEvents="none">
+          <Text>{message}</Text>
         </View>
       )}
       {guiding && route && <WalkingGuide key={guideKey} route={route} crossings={crossings} responses={crossingResponses} counts={crossingCounts}
@@ -267,9 +251,8 @@ function WalkMap() {
       {!selected && !searchOpen && <Pressable accessibilityRole="button" accessibilityLabel="내 현위치로 지도 이동"
         accessibilityState={{ disabled: locating, busy: locating }} disabled={locating}
         onPress={() => void moveToCurrentLocation()}
-        style={({ pressed }) => [ui.card, ui.floating, styles.locateButton,
-          { bottom: !guiding && (route || routeLoading || routeError) ? 380 : 24 }, pressed && ui.pressed]}>
-        {locating ? <ActivityIndicator color={color.accent} /> : <Text style={styles.locateIcon}>◎</Text>}
+        style={[styles.locateButton, { bottom: !guiding && (route || routeLoading || routeError) ? 380 : 24 }]}>
+        {locating ? <ActivityIndicator color="#6d28d9" /> : <Text style={styles.locateIcon}>◎</Text>}
       </Pressable>}
       {settingsOpen && <MapSettings showMapDetails={showMapDetails} onClose={() => setSettingsOpen(false)}
         onChangeMapDetails={value => {
@@ -283,29 +266,32 @@ function WalkMap() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: color.canvas,
   },
   map: {
     width: "100%",
     height: "100%",
   },
-  locateButton: { position: "absolute", right: 16, width: 48, height: 48, borderRadius: radius.card, alignItems: "center", justifyContent: "center" },
-  locateIcon: { fontSize: 30, color: color.accent },
-  closeRoute: { position: "absolute", top: 60, right: 12, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
-  closeRouteText: { fontSize: 28, color: color.accent },
-  settingsButton: { position: "absolute", top: 60, left: 12, minHeight: 44, justifyContent: "center", paddingHorizontal: 14, borderRadius: radius.control },
-  settingsLabel: { ...type.label, color: color.accent },
+  locateButton: { position: "absolute", right: 16, width: 48, height: 48, borderRadius: 24, backgroundColor: "white", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#e2e8f0", elevation: 3 },
+  locateIcon: { fontSize: 30, color: "#6d28d9" },
+  closeRoute: { position: "absolute", top: 60, right: 12, width: 44, height: 44, alignItems: "center", justifyContent: "center", backgroundColor: "white", borderRadius: 12 },
+  closeRouteText: { fontSize: 28, color: "#334155" },
+  settingsButton: { position: "absolute", top: 60, left: 12, minHeight: 44, justifyContent: "center", backgroundColor: "white", paddingHorizontal: 14, borderRadius: 12 },
+  settingsLabel: { color: "#334155", fontSize: 15, fontWeight: "600" },
   routeInfo: { position: "absolute", bottom: 104, left: 12, right: 12 },
-  routeFeedback: { ...ui.card, ...ui.floating, padding: 14 },
-  startBar: { position: "absolute", bottom: 0, left: 0, right: 0, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 34,
-    backgroundColor: color.surface, borderTopColor: color.border, borderTopWidth: 1 },
-  startButton: { minHeight: 50 },
-  retry: { alignSelf: "flex-start", marginTop: 8 },
+  startBar: { position: "absolute", bottom: 0, left: 0, right: 0, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 34, backgroundColor: "white" },
+  startButton: { minHeight: 50, borderRadius: 14, backgroundColor: "#7c3aed", alignItems: "center", justifyContent: "center", padding: 12 },
+  startLabel: { color: "white", fontSize: 16, fontWeight: "700" },
+  routeTitle: { color: "#7e22ce", fontSize: 16, fontWeight: "700" },
+  routeError: { color: "#475569" },
+  routeNote: { color: "#64748b", fontSize: 12, marginTop: 4 },
+  retry: { alignSelf: "flex-start", paddingVertical: 10, paddingHorizontal: 8, marginTop: 4 },
   notice: {
     position: "absolute",
     bottom: 160,
     alignSelf: "center",
     maxWidth: "90%",
     padding: 12,
+    borderRadius: 8,
+    backgroundColor: "white",
   },
 });

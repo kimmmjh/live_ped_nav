@@ -10,23 +10,10 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.ds08152.mobile",
       "infoPlist": {
-        "NSLocalNetworkUsageDescription": "Wi-Fi 또는 Tailscale을 통해 RUBIK Pi에 위치와 촬영 명령을 보내고 상태를 확인합니다.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false,
           "NSAllowsLocalNetworking": true,
           "NSExceptionDomains": {
-            "10.0.0.0/8": {
-              "NSExceptionAllowsInsecureHTTPLoads": true
-            },
-            "172.16.0.0/12": {
-              "NSExceptionAllowsInsecureHTTPLoads": true
-            },
-            "192.168.0.0/16": {
-              "NSExceptionAllowsInsecureHTTPLoads": true
-            },
-            "100.64.0.0/10": {
-              "NSExceptionAllowsInsecureHTTPLoads": true
-            },
             "100.65.52.36": {
               "NSExceptionAllowsInsecureHTTPLoads": true
             }
@@ -61,7 +48,6 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true,
             "extraMavenRepos": [
               "https://repository.map.naver.com/archive/maven"
             ]
@@ -71,15 +57,12 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "도보 안내와 현장 촬영에 현재 위치를 사용합니다.",
-          "locationAlwaysAndWhenInUsePermission": "현장 촬영을 시작하면 화면을 잠근 동안에도 촬영 위치를 RUBIK Pi에 보냅니다.",
-          "isIosBackgroundLocationEnabled": true,
+          "locationWhenInUsePermission": "도보 안내 중 현재 위치와 이동 속도를 확인합니다.",
+          "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false,
-          "isAndroidForegroundServiceEnabled": true
+          "isAndroidForegroundServiceEnabled": false
         }
-      ],
-      "expo-secure-store",
-      "expo-asset"
+      ]
     ]
   }
 }

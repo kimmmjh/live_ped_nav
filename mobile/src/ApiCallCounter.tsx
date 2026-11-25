@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
-import { color, type } from "./uiTheme";
 
 const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
 type Stats = { api_calls: number; mock: boolean };
@@ -63,7 +62,7 @@ export function ApiCallCounter() {
 const styles = StyleSheet.create({
   panel: { paddingVertical: 4 },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  value: { ...type.label, ...type.number, fontSize: 17, lineHeight: 24, fontWeight: "600", color: color.accent },
-  title: { ...type.label, flexShrink: 1 },
-  note: { ...type.note, marginTop: 3 },
+  value: { fontSize: 18, fontWeight: "700", color: "#6d28d9" },
+  title: { fontSize: 16, fontWeight: "600", color: "#0f172a" },
+  note: { marginTop: 3, fontSize: 12, color: "#64748b" },
 });
