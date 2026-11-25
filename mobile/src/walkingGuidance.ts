@@ -37,10 +37,18 @@ export function estimateWait(snapshot: Snapshot, direction: string, elapsed: num
       !Number.isFinite(snapshot.data_age_seconds) || snapshot.data_age_seconds < 0 ||
       elapsed < 0 || !Number.isFinite(elapsed) || snapshot.data_age_seconds + elapsed > snapshot.max_age_seconds) return null;
   const signal = snapshot.signals.find(s => s.direction === direction);
-  if (!signal || signal.remaining_seconds === null || !Number.isFinite(signal.remaining_seconds)) return null;
+  if (!signal || (signal.invalid_time || (signal.remaining_seconds!==null && signal.remaining_seconds>600)) || signal.remaining_seconds === null || !Number.isFinite(signal.remaining_seconds)) return null;
   const remaining = signal.remaining_seconds - elapsed, eta = distance / speed;
   if (remaining <= 0 || eta >= remaining) return null; // Next phase duration is unknown.
   if (signal.status === 'red') return { eta, wait: remaining - eta };
   // Do not interpret arriving during green as having enough time to finish crossing.
   return null;
+}
+
+// Keep calculations precise; round only the estimated wait shown to the user.
+export function formatEstimatedWait(seconds: number) {
+  const rounded = Math.max(0, Math.round(seconds / 10) * 10);
+  if (rounded === 0) return '10초 미만';
+  const minutes = Math.floor(rounded / 60), remainder = rounded % 60;
+  return minutes ? `${minutes}분${remainder ? ` ${remainder}초` : ''}` : `${rounded}초`;
 }

@@ -57,7 +57,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
           setEvidence(previous => {
             const next = { ...previous };
             for (const signal of (data as Snapshot).signals) {
-              if (data.fresh && (signal.status === "red" || signal.status === "green") &&
+              if (!isInvalidSignalData(signal,data) && data.fresh && (signal.status === "red" || signal.status === "green") &&
                   signal.remaining_seconds !== null && signal.remaining_seconds > 0) {
                 next[signal.direction] = { status: signal.status, expires: started + signal.remaining_seconds * 1000 };
               } else if (signal.status !== "unknown") {

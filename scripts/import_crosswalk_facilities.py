@@ -17,11 +17,12 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from pyproj import Transformer
-from server.routing import DEFAULT_DB, project
+from server.routing import DEFAULT_DB, X_SCALE, Y_SCALE, project
 
 NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 FIELDS = ['자치구', '횡단보도관리번호', '교차로관리번호', '횡단보도종류', '보행등유무', '교차로명', 'X좌표', 'Y좌표']
-RADIUS = 12.0
+RADIUS = 3.0
+MAX_CANDIDATES = 3
 CRS_REFERENCE = 'https://data.seoul.go.kr/dataList/OA-15554/S/1/datasetView.do'
 
 
@@ -56,7 +57,7 @@ def read_facilities(path):
 
 
 def road_candidates(db, lon, lat):
-    dx, dy = RADIUS / (111320 * math.cos(math.radians(lat))), RADIUS / 111320
+    dx, dy = RADIUS / X_SCALE, RADIUS / Y_SCALE
     west, east, south, north = lon-dx, lon+dx, lat-dy, lat+dy
     cells = [f'{x}:{y}' for x in range(math.floor(west/.002), math.floor(east/.002)+1)
              for y in range(math.floor(south/.002), math.floor(north/.002)+1)]
@@ -67,7 +68,7 @@ def road_candidates(db, lon, lat):
     for identity, raw in rows:
         gap, fraction, point = project([lon, lat], json.loads(raw))
         if gap <= RADIUS: result.append((gap, identity, fraction, point))
-    return sorted(result)[:3]
+    return sorted(result)[:MAX_CANDIDATES]
 
 
 def import_facilities(source, database):
@@ -123,7 +124,7 @@ def import_facilities(source, database):
             metadata = {'source_file':source.name,'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
                         'source_crs':'EPSG:5186','target_crs':'EPSG:4326','crs_reference':CRS_REFERENCE,
                         'crs_validation':'Same-name T-Data centers: 8147/8208 within 100m; median 19.3m',
-                        'candidate_radius_m':str(RADIUS),'max_candidates':'3',
+                        'candidate_radius_m':str(RADIUS),'max_candidates':str(MAX_CANDIDATES),
                         'note':'Points only; no crossing extent or signal direction. T-GIS IDs are NOT T-Data IDs.',
                         'counts':json.dumps(counts)}
             db.executemany('INSERT INTO crosswalk_import_metadata VALUES (?,?)',metadata.items())

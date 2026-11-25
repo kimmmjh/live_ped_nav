@@ -1,6 +1,6 @@
 import json
 import io
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,6 +11,9 @@ from server.signals import make_handler
 
 class RoutingTests(unittest.TestCase):
     def setUp(self):
+        terrain = patch("server.elevation.TerrainTiles.elevation", return_value=25.0)
+        terrain.start()
+        self.addCleanup(terrain.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         root = Path(self.tmp.name)
@@ -77,7 +80,9 @@ class RoutingTests(unittest.TestCase):
         handler.end_headers = Mock()
         handler.do_GET()
         handler.send_response.assert_called_once_with(200)
-        self.assertEqual(json.loads(handler.wfile.getvalue())['distance_m'], 140)
+        data = json.loads(handler.wfile.getvalue())
+        self.assertEqual(data['distance_m'], 140)
+        self.assertTrue(all(route['elevation']['status'] == 'ready' for route in data['routes']))
         signals.get.assert_not_called()
 
     def test_invalid_coordinates_busy_and_missing_db(self):

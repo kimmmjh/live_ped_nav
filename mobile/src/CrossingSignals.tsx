@@ -1,16 +1,16 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crossingDirection, directionNames, type RouteCrossing } from './routeCrossings';
+import { crossingMatch, directionNames, type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { isInvalidSignalData } from './signalTiming';
 
 export function crossingLabel(crossing: RouteCrossing, response: CrossingResponse | undefined, now: number, count?: number) {
-  if (crossing.source === 'facility_candidate') return crossing.hasSignal ? '횡단 후보 · 신호 연결 미확인' : '횡단 후보 · 보행등 없음';
   if (!crossing.intersection) return '신호 연결 미확인';
   if (response?.error) return response.error;
   if (!response?.data) return '신호 조회 중…';
   const data = response.data;
-  const direction = crossingDirection(crossing, data, count);
+  const match = crossingMatch(crossing, data, count);
+  const direction = match.direction;
   const signal = data.signals.find(s => s.direction === direction);
   if (!signal) return '방위 매칭 미확인';
   if (isInvalidSignalData(signal, data)) return 'invalid data';
@@ -27,8 +27,7 @@ export function CrossingSignals({ crossings, responses, counts, now, onSelect }:
   now: number; onSelect: (crossing: RouteCrossing) => void;
 }) {
   return <View style={styles.panel}>
-    <Text style={styles.note}>경로 횡단보도 · 자동 매칭(미검증)</Text>
-    {!crossings.length ? <Text style={styles.note}>이 경로에서 횡단보도 태그나 시설 후보를 찾지 못했습니다.</Text> :
+    {!crossings.length ? <Text style={styles.note}>이 경로에서 보행등이 확인된 횡단보도가 없습니다.</Text> :
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         {crossings.map((crossing, index) => <Pressable key={crossing.key} style={styles.card} accessibilityRole="button"
           onPress={() => onSelect(crossing)}>

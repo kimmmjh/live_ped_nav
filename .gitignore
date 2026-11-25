@@ -58,3 +58,6 @@ data/seoul_ped_network.geojson
 /mobile/android/
 
 /docs/
+
+# Downloaded public terrain tiles
+/.cache/terrain/

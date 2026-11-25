@@ -19,6 +19,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 MAP_URL = 'https://t-data.seoul.go.kr/apig/apiman-gateway/tapi/v2xCrossroadMapInformation/1.0'
+MAX_SIGNAL_SECONDS = 600  # Application sanity limit, not a published T-Data maximum.
 STATES = {'protected-Movement-Allowed': 'green', 'stop-And-Remain': 'red'}
 
 
@@ -56,11 +57,12 @@ def signal_snapshot(row, now, max_age):
         raw_remaining = finite(row.get(f'{direction}PdsgRmdrCs'))
         if raw_state is None and raw_remaining is None:
             continue
+        invalid_time = raw_remaining is not None and (raw_remaining < 0 or raw_remaining > MAX_SIGNAL_SECONDS * 10)
         remaining = max(0, raw_remaining / 10 - age) if fresh and raw_remaining is not None and raw_remaining >= 0 else None
         known = raw_state in STATES
-        status = STATES[raw_state] if fresh and known and (remaining is None or remaining > 0) else 'unknown'
+        status = STATES[raw_state] if not invalid_time and fresh and known and (remaining is None or remaining > 0) else 'unknown'
         signals.append({'direction': direction, 'status': status, 'raw_state': raw_state,
-                        'remaining_seconds': remaining if known else None})
+                        'invalid_time': invalid_time, 'remaining_seconds': remaining if known and not invalid_time else None})
     return {'observed_at': timestamp, 'data_age_seconds': age,
             'fresh': fresh, 'signals': signals}
 

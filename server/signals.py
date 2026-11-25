@@ -24,6 +24,8 @@ def invalid_snapshot(snapshot):
         age = snapshot['data_age_seconds']
         remaining = signal['remaining_seconds']
         raw = signal.get('raw_state')
+        if signal.get('invalid_time'):
+            return True
         if age is None or not math.isfinite(age) or age < 0:
             return True
         if remaining is not None and (not math.isfinite(remaining) or remaining < 0):

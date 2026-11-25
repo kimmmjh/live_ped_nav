@@ -1,16 +1,20 @@
 import React, { useEffect, useRef, useState } from "react";
 import { InputAccessoryView, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { routeHistoryKey, type RouteHistoryEntry } from "./routeHistory";
 import { currentLocationPlace } from "./currentLocation";
 
 export type Place = { name: string; address: string; latitude: number; longitude: number };
 export type Endpoint = "origin" | "destination";
 const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
 
-export function PlaceSearch({ origin, destination, onSelect, onSwap, onSearchOpen }: {
+export function PlaceSearch({ origin, destination, onSelect, onSwap, onSearchOpen, history, onHistorySelect, onClearHistory }: {
   origin: Place | null; destination: Place | null;
   onSelect: (target: Endpoint, place: Place) => void;
   onSwap: () => void;
+  history: RouteHistoryEntry[];
+  onClearHistory: () => void;
+  onHistorySelect: (entry: RouteHistoryEntry) => void;
   onSearchOpen: (open: boolean) => void;
 }) {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -108,12 +112,27 @@ export function PlaceSearch({ origin, destination, onSelect, onSwap, onSearchOpe
         <Pressable accessibilityRole="button" onPress={() => void search()} disabled={loading} style={styles.button}>
           <Text>{loading ? "검색 중" : "검색"}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => open(null)} style={styles.button}><Text>닫기</Text></Pressable>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={`${target === "origin" ? "출발지" : "도착지"}를 내 위치로 설정`}
         disabled={loading} onPress={() => void selectCurrentLocation()} style={[styles.currentLocation, loading && styles.disabled]}>
         <Text style={styles.currentLocationText}>◎ 내 위치</Text>
       </Pressable>
+    {target && !query.trim() && history.length > 0 && <View style={styles.history}>
+      <View style={styles.historyHeader}>
+        <Text style={styles.label}>최근 경로</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="최근 경로 기록 모두 삭제"
+          onPress={onClearHistory} style={styles.clearHistory}>
+          <Text style={styles.clearHistoryText}>기록 삭제</Text>
+        </Pressable>
+      </View>
+      <ScrollView style={styles.results} keyboardShouldPersistTaps="handled">
+        {history.map(entry => <Pressable key={routeHistoryKey(entry)} accessibilityRole="button"
+          accessibilityLabel={`${entry.origin.name}에서 ${entry.destination.name}까지 경로 검색`}
+          style={styles.result} onPress={() => { open(null); onHistorySelect(entry); }}>
+          <Text numberOfLines={1} style={styles.name}>{entry.origin.name} → {entry.destination.name}</Text>
+        </Pressable>)}
+      </ScrollView>
+    </View>}
       {!!message && <Text style={styles.message}>{message}</Text>}
       <ScrollView style={styles.results} keyboardShouldPersistTaps="handled">
         {results.map((place, index) => <Pressable key={index} accessibilityRole="button" style={styles.result}
@@ -130,6 +149,10 @@ export function PlaceSearch({ origin, destination, onSelect, onSwap, onSearchOpe
   </>;
 }
 const styles = StyleSheet.create({
+  historyHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  clearHistory: { minHeight: 44, paddingHorizontal: 8, justifyContent: "center" },
+  clearHistoryText: { color: "#64748b", fontSize: 12 },
+  history: { marginTop: 12 },
   currentLocation: { paddingVertical: 14, paddingHorizontal: 8, marginTop: 4, borderRadius: 8, backgroundColor: "#f5f3ff" },
   currentLocationText: { color: "#6d28d9", fontSize: 14, fontWeight: "600" },
   keyboardBar: { backgroundColor: "#f8fafc", borderTopWidth: 1, borderColor: "#e2e8f0", alignItems: "flex-end", paddingHorizontal: 12 },

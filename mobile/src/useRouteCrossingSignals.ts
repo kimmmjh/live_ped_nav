@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { nextPollMs, type Snapshot } from './signalTiming';
 import type { RouteCrossing } from './routeCrossings';
@@ -6,28 +6,36 @@ export type CrossingResponse = { data?: Snapshot; at: number; error?: string };
 const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, '');
 
 // One serial queue, one response per intersection shared by all of its crossings.
-export function useRouteCrossingSignals(crossings: RouteCrossing[]) {
+export function useRouteCrossingSignals(crossings: RouteCrossing[], session:string, enabled=true) {
   const idsKey = JSON.stringify([...new Set(crossings.flatMap(c => c.intersection ? [c.intersection.id] : []))].sort());
   const ids: string[] = useMemo(() => JSON.parse(idsKey), [idsKey]);
   const [responses, setResponses] = useState<Record<string, CrossingResponse>>({});
+  const policy=useRef<Set<string>|null>(null);
+  const updatePollingIds=useCallback((ids:string[])=>{policy.current=new Set(ids);},[]);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => {
-      setForeground(state === 'active'); setResponses({});
+      setForeground(state === 'active');
     });
     return () => sub.remove();
   }, []);
+  useEffect(()=>{setResponses({});},[session]);
   useEffect(() => {
-    setResponses({});
-    if (!foreground || !ids.length) return;
+    if (!enabled || !foreground || !ids.length) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController;
     const due = new Map(ids.map(id => [id, 0]));
+    let previousAllowed=new Set<string>();
+    let blockedUntil=0;
     async function poll() {
-      const id = [...due.keys()].sort((a, b) => due.get(a)! - due.get(b)!)[0];
-      const wait = due.get(id)! - Date.now();
-      if (wait > 0) { timer = setTimeout(poll, wait); return; }
+      const allowed=new Set(ids.filter(id=>policy.current?.has(id)??true));
+      for(const id of allowed) if(!previousAllowed.has(id)) due.set(id,0);
+      previousAllowed=allowed;
+      const id=[...allowed].sort((a,b)=>due.get(a)!-due.get(b)!)[0];
+      if(!id){timer=setTimeout(poll,1000);return;}
+      const wait=Math.max(due.get(id)!,blockedUntil)-Date.now();
+      if(wait>0){timer=setTimeout(poll,Math.min(wait,1000));return;}
       const at = Date.now();
       let delay = 10000, globalDelay = 1100;
       controller = new AbortController();
@@ -40,6 +48,7 @@ export function useRouteCrossingSignals(crossings: RouteCrossing[]) {
           if (Number.isFinite(Number(data.retry_after)) && Number(data.retry_after) > 0) {
             delay = Number(data.retry_after) * 1000;
             globalDelay = Math.max(globalDelay, delay);
+            blockedUntil=Date.now()+globalDelay;
           }
           throw new Error(data.error || '신호 조회 실패');
         }
@@ -56,6 +65,6 @@ export function useRouteCrossingSignals(crossings: RouteCrossing[]) {
     }
     void poll();
     return () => { active = false; clearTimeout(timer); controller?.abort(); };
-  }, [ids, foreground]);
-  return responses;
+  }, [ids, foreground, session, enabled]);
+  return {responses,updatePollingIds};
 }

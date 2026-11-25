@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { projectProgress, smoothSpeed, usableFix, estimateWait, shouldFetchSignal } from '../mobile/src/walkingGuidance.ts';
+import { formatEstimatedWait, projectProgress, smoothSpeed, usableFix, estimateWait, shouldFetchSignal } from '../mobile/src/walkingGuidance.ts';
 const fix = { latitude: 37.57, longitude: 126.94, accuracy: 5, speed: 1, timestamp: 10000 };
 assert.equal(usableFix(fix, 11000), true);
 assert.equal(usableFix({ ...fix, accuracy: 100 }, 11000), false);
@@ -27,3 +27,9 @@ assert.equal(estimateWait({ ...snapshot, mock: true }, 'nt', 0, 30, 1), null);
 assert.equal(estimateWait({ ...snapshot, fresh: false }, 'nt', 0, 30, 1), null);
 assert.equal(estimateWait({ ...snapshot, signals: [{ direction: 'nt', status: 'green', remaining_seconds: 10 }] }, 'nt', 0, 30, 1), null);
 console.log('Walking guidance: projection, GPS quality, speed smoothing, query timing and wait prediction passed');
+
+assert.equal(formatEstimatedWait(3), '10초 미만');
+assert.equal(formatEstimatedWait(24), '20초');
+assert.equal(formatEstimatedWait(26), '30초');
+assert.equal(formatEstimatedWait(59), '1분');
+assert.equal(formatEstimatedWait(74), '1분 10초');

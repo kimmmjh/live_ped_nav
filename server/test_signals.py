@@ -75,6 +75,28 @@ class SignalTests(unittest.TestCase):
         self.service.get('1')
         self.assertEqual(self.client.fetch.call_count, 4)
 
+    def test_huge_countdown_retries_then_recovers(self):
+        valid = self.client.fetch.return_value.copy()
+        self.client.fetch.side_effect = [{**valid, 'ntPdsgRmdrCs': 35999}, valid]
+        signal = self.service.get('1')[1]['signals'][0]
+        self.assertEqual(signal['remaining_seconds'], 20)
+        self.assertFalse(signal['invalid_time'])
+        self.assertEqual(self.client.fetch.call_count, 2)
+
+    def test_repeated_huge_countdown_is_hidden_and_retries_after_seven_seconds(self):
+        self.client.fetch.return_value['ntPdsgRmdrCs'] = 35999
+        signal = self.service.get('1')[1]['signals'][0]
+        self.assertEqual(signal['status'], 'unknown')
+        self.assertIsNone(signal['remaining_seconds'])
+        self.assertTrue(signal['invalid_time'])
+        self.assertEqual(self.client.fetch.call_count, 2)
+        self.now += 6
+        self.service.get('1')
+        self.assertEqual(self.client.fetch.call_count, 2)
+        self.now += 1
+        self.service.get('1')
+        self.assertEqual(self.client.fetch.call_count, 4)
+
     def test_invalid_retry_honors_upstream_rate_limit(self):
         invalid = {**self.client.fetch.return_value, 'trsmUtcTime': None}
         self.client.fetch.side_effect = [invalid, DataError('secret', 60)]

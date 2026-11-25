@@ -10,7 +10,7 @@ import zipfile
 from xml.sax.saxutils import escape
 
 from scripts.build_walk_network import build
-from scripts.import_crosswalk_facilities import import_facilities, read_facilities
+from scripts.import_crosswalk_facilities import import_facilities, read_facilities, road_candidates
 from server.routing import WalkingGraph
 from pyproj import Transformer
 
@@ -54,10 +54,33 @@ class FacilityImportTests(unittest.TestCase):
         import_facilities(self.source,self.db); graph=WalkingGraph(self.db)
         whole=graph.route(self.a,self.b)['crosswalk_candidates']
         self.assertEqual(len(whole),1); self.assertEqual(whole[0]['tgis_intersection_id'],'98')
+        self.assertEqual(whole[0]['signal_facility_count'],1)
         self.assertEqual(graph.route(self.a,[126.9402,37.57])['crosswalk_candidates'],[])
         reverse=graph.route(self.b,self.a)['crosswalk_candidates']
         self.assertEqual(reverse[0]['id'],whole[0]['id'])
         self.assertAlmostEqual(reverse[0]['along_m'],whole[0]['along_m'],places=4)
+
+    def test_nearest_three_candidates_within_three_meters(self):
+        # Keep only the nearest three, and exclude all edges beyond 3m.
+        features = []
+        for identity, offset in enumerate([0, 0.5, 1, 2, 2.9, 3.1, 8, 11], 1):
+            coords = [[p[0], p[1] + offset / 111320] for p in [self.a, self.b]]
+            features.append({'properties': {'lnkg_id': identity, 'bgng_lnkg_id': identity*2,
+                'end_lnkg_id': identity*2+1, 'lnkg_len': 88, 'crswk': 0},
+                'geometry': {'type': 'LineString', 'coordinates': coords}})
+        (self.root/'roads.json').write_text(json.dumps({'features': features}))
+        with contextlib.redirect_stdout(io.StringIO()): build(self.root/'roads.json', self.db)
+        with sqlite3.connect(self.db) as db:
+            candidates = road_candidates(db, 126.9405, 37.57)
+            self.assertEqual([item[1] for item in candidates], [1,2,3])
+        result = import_facilities(self.source, self.db)
+        self.assertEqual(result['candidate_links'], 3)
+        with sqlite3.connect(self.db) as db:
+            metadata = dict(db.execute('SELECT key,value FROM crosswalk_import_metadata'))
+            self.assertEqual(metadata['candidate_radius_m'], '3.0')
+            self.assertEqual(metadata['max_candidates'], '3')
+            self.assertEqual(db.execute('SELECT MAX(rank) FROM crosswalk_road_candidates').fetchone()[0], 3)
+            self.assertLessEqual(db.execute('SELECT MAX(distance_m) FROM crosswalk_road_candidates').fetchone()[0], 3)
 
     def test_failure_leaves_database_untouched(self):
         before=self.db.read_bytes()

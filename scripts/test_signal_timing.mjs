@@ -51,3 +51,9 @@ console.log('Invalid data classification tests passed');
 
 assert.equal(nextPollMs({ ...snapshot, data_age_seconds: null }, 0), 7000);
 assert.equal(nextPollMs({ ...snapshot, signals: [{ ...signal, raw_state: "unexpected", remaining_seconds: 90 }] }, 0), 7000);
+const huge={id:'1',mock:false,fresh:true,data_age_seconds:0,max_age_seconds:30,signals:[{direction:'nt',status:'red',remaining_seconds:3500}]};
+assert.equal(isInvalidSignalData(huge.signals[0],huge),true);
+assert.equal(nextPollMs(huge,0),7000);
+const rejected={...huge,signals:[{direction:'nt',status:'unknown',remaining_seconds:null,invalid_time:true}]};
+assert.equal(isInvalidSignalData(rejected.signals[0],rejected),true);
+assert.equal(nextPollMs(rejected,0),7000);
