@@ -26,6 +26,17 @@ function decisionText(record: FieldTestRecord) {
     : record.decision_status === 'model_unconfigured' ? '모델 미설정' : '판독 오류';
 }
 
+const holdReasons: Record<string, string> = {
+  unassessable: '1차에서 평가 불가로 판정',
+  stage1_low_confidence: '1차 확률이 기준 미만',
+  stage2_low_confidence: '2차 확률이 기준 미만',
+};
+
+// Board scores are the softmax probability of the chosen label; older boards omit them.
+function withScore(label: string, score: number | undefined) {
+  return typeof score === 'number' && Number.isFinite(score) ? `${label} · 확률 ${(score * 100).toFixed(1)}%` : label;
+}
+
 function processingText(record: FieldTestRecord) {
   const ms = record.processing_ms;
   if (ms === undefined || ms === null) return '측정 기록 없음';
@@ -240,8 +251,9 @@ function PhotoDetail({ item, connection, onBack }: { item: TimelineItem; connect
     <Fact label="최종 판정" value={decisionText(record)} />
     <Fact label="보드 처리 시간" value={processingText(record)} />
     {record.decision && <>
-      <Fact label="1차 판정" value={record.decision.stage1 === 'assessable' ? '평가 가능' : '보류'} />
-      {record.decision.stage2 && <Fact label="2차 판정" value={verdicts[record.decision.stage2]} />}
+      <Fact label="1차 판정" value={withScore(record.decision.stage1 === 'assessable' ? '평가 가능' : '보류', record.decision.stage1_score)} />
+      {record.decision.stage2 && <Fact label="2차 판정" value={withScore(verdicts[record.decision.stage2], record.decision.stage2_score)} />}
+      {record.decision.reason && <Fact label="보류 사유" value={holdReasons[record.decision.reason] ?? record.decision.reason} />}
       <Fact label="모델 버전" value={record.decision.model_version} />
     </>}
     <Fact label="휴대폰 GPS" value={record.location

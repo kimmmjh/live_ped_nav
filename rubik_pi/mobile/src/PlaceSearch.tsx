@@ -1,22 +1,32 @@
-import React, { useEffect, useRef, useState } from "react";
-import { InputAccessoryView, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useEffect, useEffectEvent, useRef, useState } from "react";
+import { BackHandler, InputAccessoryView, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { currentLocationPlace } from "./currentLocation";
 import { ActionButton } from "./ActionButton";
+import { LocateIcon, PinIcon } from "./Icons";
+import { forgetPlace, loadRecentPlaces, rememberPlace } from "./recentPlaces";
 import { color, radius, type, ui } from "./uiTheme";
 
 export type Place = { name: string; address: string; latitude: number; longitude: number };
 export type Endpoint = "origin" | "destination";
 const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
+export const endpointName = { origin: "출발지", destination: "도착지" } as const;
 
-export function PlaceSearch({ origin, destination, onSelect, onSwap, onSearchOpen }: {
+// Expanded route planner opened from the "길 찾기" bar. Each endpoint row opens place search,
+// recent places, "내 위치" or "지도에서 선택".
+export function PlaceSearch({ origin, destination, originPending, initialTarget, onSelect, onSwap, onClear, onClose, onPickOnMap }: {
   origin: Place | null; destination: Place | null;
+  originPending: boolean; // the current location is being filled in as the origin
+  initialTarget: Endpoint | null;
   onSelect: (target: Endpoint, place: Place) => void;
   onSwap: () => void;
-  onSearchOpen: (open: boolean) => void;
+  onClear: () => void;
+  onClose: () => void;
+  onPickOnMap: (target: Endpoint) => void;
 }) {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const [target, setTarget] = useState<Endpoint | null>(null);
+  const [target, setTarget] = useState<Endpoint | null>(initialTarget);
+  const [recent, setRecent] = useState(loadRecentPlaces);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Place[]>([]);
   const [message, setMessage] = useState("");
@@ -33,12 +43,27 @@ export function PlaceSearch({ origin, destination, onSelect, onSwap, onSearchOpe
     return () => { show.remove(); hide.remove(); };
   }, []);
 
+
   const cancel = () => { generation.current++; request.current?.abort(); setLoading(false); };
   const open = (next: Endpoint | null) => {
-    onSearchOpen(next !== null);
     cancel(); setTarget(next); setQuery(""); setResults([]); setMessage("");
     if (!next) Keyboard.dismiss();
     else input.current?.focus();
+  };
+  const close = () => { cancel(); Keyboard.dismiss(); onClose(); };
+  // Android back: leave the search step first, then close the planner.
+  const backStep = useEffectEvent(() => { if (target) open(null); else close(); return true; });
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => backStep());
+    return () => subscription.remove();
+  }, []);
+  const chooseResult = (endpoint: Endpoint, place: Place) => { setRecent(rememberPlace(place)); choose(endpoint, place); };
+  // After one endpoint is chosen, move on to the other if it is still empty; otherwise show the route.
+  const choose = (endpoint: Endpoint, place: Place) => {
+    onSelect(endpoint, place);
+    const other: Endpoint = endpoint === "origin" ? "destination" : "origin";
+    if (!(other === "origin" ? origin || originPending : destination)) open(other);
+    else close();
   };
   const search = async () => {
     cancel();
@@ -74,57 +99,93 @@ export function PlaceSearch({ origin, destination, onSelect, onSwap, onSearchOpe
     try {
       const place = await currentLocationPlace();
       if (current !== generation.current) return;
-      onSelect(endpoint, place); open(null);
+      setLoading(false);
+      choose(endpoint, place);
     } catch (error) {
       if (current === generation.current) setMessage(error instanceof Error ? error.message : "현재 위치를 불러오지 못했습니다.");
     } finally {
       if (current === generation.current) setLoading(false);
     }
   };
+  const hasEndpoint = !!origin || !!destination;
   const confirm = <View style={styles.keyboardBar}>
     <ActionButton label="확인" accessibilityLabel="검색어 확인 후 검색" disabled={loading}
       onPress={() => void search()} variant="ghost" style={styles.confirm} />
   </View>;
   return <><View style={styles.panel}>
-    <View style={styles.row}>
-      {(["origin", "destination"] as const).map(key => <React.Fragment key={key}><Pressable
-        accessibilityRole="button" accessibilityState={{ expanded: target === key }} onPress={() => open(key)}
-        style={({ pressed }) => [styles.endpoint, target === key && styles.active, pressed && ui.pressed]}>
-        <View style={styles.endpointLabel}>
-          <View style={[styles.endpointDot, key === "destination" && styles.destinationDot]} />
-          <Text style={styles.label}>{key === "origin" ? "출발" : "도착"}</Text>
-        </View>
-        <Text numberOfLines={1} style={styles.name}>{(key === "origin" ? origin : destination)?.name || "장소 선택"}</Text>
+    <View style={styles.header}>
+      <Text accessibilityRole="header" style={styles.title}>길 찾기</Text>
+      {hasEndpoint && <ActionButton label="초기화" variant="ghost" accessibilityLabel="출발지와 도착지 지우기"
+        onPress={() => { open(null); onClear(); }} style={styles.headerButton} />}
+      <ActionButton label="닫기" variant="ghost" accessibilityLabel="길 찾기 닫기" onPress={close} style={styles.headerButton} />
+    </View>
+    <View style={styles.endpoints}>
+      <View style={styles.endpointColumn}>
+        {(["origin", "destination"] as const).map(key => {
+          const place = key === "origin" ? origin : destination;
+          return <Pressable key={key} accessibilityRole="button" accessibilityState={{ expanded: target === key }}
+            accessibilityLabel={`${endpointName[key]} ${place ? place.name : "선택 안 됨"}, 눌러서 변경`}
+            onPress={() => open(target === key ? null : key)}
+            style={({ pressed }) => [styles.endpoint, target === key && styles.active, pressed && ui.pressed]}>
+            <View style={[styles.endpointDot, key === "destination" && styles.destinationDot]} />
+            <Text style={styles.label}>{key === "origin" ? "출발" : "도착"}</Text>
+            <Text numberOfLines={1} style={[styles.name, !place && styles.placeholder]}>
+              {place?.name || (key === "origin" && originPending ? "내 위치 확인 중…" : `${endpointName[key]} 선택`)}
+            </Text>
+          </Pressable>;
+        })}
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="출발지와 도착지 바꾸기"
+        disabled={!hasEndpoint} onPress={() => { open(null); onSwap(); }}
+        style={({ pressed }) => [styles.swap, pressed && ui.pressed, !hasEndpoint && styles.disabled]}>
+        <Text style={[styles.swapIcon, !hasEndpoint && styles.disabledIcon]}>⇅</Text>
       </Pressable>
-      {key === "origin" && <Pressable accessibilityRole="button" accessibilityLabel="출발지와 도착지 바꾸기"
-        disabled={!origin && !destination} onPress={() => { open(null); onSwap(); }}
-        style={({ pressed }) => [styles.swap, pressed && ui.pressed, !origin && !destination && styles.disabled]}>
-        <Text style={[styles.swapIcon, !origin && !destination && styles.disabledIcon]}>⇄</Text>
-      </Pressable>}
-      </React.Fragment>)}
     </View>
     {target && <>
       <View style={[styles.row, styles.query]}>
-        <TextInput key={target} ref={input} autoFocus style={styles.input} value={query} maxLength={100} placeholder="예: 신촌역, 연희동 카페"
+        <TextInput key={target} ref={input} autoFocus style={styles.input} value={query} maxLength={100}
+          placeholder={`${endpointName[target]} 검색 (예: 신촌역)`}
           placeholderTextColor={color.muted} selectionColor={color.accent}
           inputAccessoryViewID={Platform.OS === "ios" ? "place-search-confirm" : undefined}
-          accessibilityLabel="장소 검색어" returnKeyType="search" onSubmitEditing={() => void search()}
+          accessibilityLabel={`${endpointName[target]} 검색어`} returnKeyType="search" onSubmitEditing={() => void search()}
           onChangeText={text => { cancel(); setQuery(text); setResults([]); setMessage(""); }} />
         <ActionButton label={loading ? "검색 중" : "검색"} onPress={() => void search()} disabled={loading} />
-        <ActionButton label="닫기" variant="ghost" onPress={() => open(null)} style={styles.close} />
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${target === "origin" ? "출발지" : "도착지"}를 내 위치로 설정`}
-        disabled={loading} onPress={() => void selectCurrentLocation()}
-        style={({ pressed }) => [styles.currentLocation, pressed && ui.pressed, loading && styles.disabled]}>
-        <Text style={styles.currentLocationText}>◎ 내 위치</Text>
-      </Pressable>
+      <View style={[styles.row, styles.shortcuts]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${endpointName[target]}를 내 위치로 설정`}
+          disabled={loading} onPress={() => void selectCurrentLocation()}
+          style={({ pressed }) => [styles.shortcut, pressed && ui.pressed, loading && styles.disabled]}>
+          <LocateIcon size={20} />
+          <Text style={styles.shortcutText}>내 위치</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={`지도에서 ${endpointName[target]} 선택`}
+          disabled={loading} onPress={() => { const endpoint = target; open(null); onPickOnMap(endpoint); }}
+          style={({ pressed }) => [styles.shortcut, pressed && ui.pressed, loading && styles.disabled]}>
+          <PinIcon size={14} />
+          <Text style={styles.shortcutText}>지도에서 선택</Text>
+        </Pressable>
+      </View>
       {!!message && <Text style={styles.message}>{message}</Text>}
       <ScrollView style={styles.results} keyboardShouldPersistTaps="handled">
         {results.map((place, index) => <Pressable key={index} accessibilityRole="button"
           style={({ pressed }) => [styles.result, pressed && ui.pressed]}
-          onPress={() => { onSelect(target, place); open(null); }}>
+          onPress={() => chooseResult(target, place)}>
           <Text style={styles.name}>{place.name}</Text><Text style={styles.address}>{place.address}</Text>
         </Pressable>)}
+        {!results.length && !query.trim() && !loading && recent.length > 0 && <>
+          <Text style={styles.sectionTitle}>최근 장소</Text>
+          {recent.map(place => <View key={`${place.name}:${place.latitude}:${place.longitude}`} style={styles.recentRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`최근 장소 ${place.name}을 ${endpointName[target]}로 설정`}
+              style={({ pressed }) => [styles.recentPlace, pressed && ui.pressed]} onPress={() => chooseResult(target, place)}>
+              <Text numberOfLines={1} style={styles.name}>{place.name}</Text>
+              <Text numberOfLines={1} style={styles.address}>{place.address}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`최근 장소 ${place.name} 지우기`}
+              style={({ pressed }) => [styles.recentRemove, pressed && ui.pressed]} onPress={() => setRecent(forgetPlace(place))}>
+              <Text style={styles.recentRemoveText}>×</Text>
+            </Pressable>
+          </View>)}
+        </>}
       </ScrollView>
     </>}
   </View>
@@ -135,29 +196,39 @@ export function PlaceSearch({ origin, destination, onSelect, onSwap, onSearchOpe
   </>;
 }
 const styles = StyleSheet.create({
-  currentLocation: { minHeight: 44, justifyContent: "center", paddingVertical: 8, paddingHorizontal: 12, marginTop: 8,
-    borderRadius: radius.control, backgroundColor: color.tint },
-  currentLocationText: { ...type.label, color: color.accent },
+  panel: { ...ui.card, ...ui.floating, position: "absolute", top: 60, left: 12, right: 12, padding: 10 },
+  header: { flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 6 },
+  title: { ...type.title, flex: 1, paddingLeft: 4 },
+  headerButton: { paddingHorizontal: 10 },
+  endpoints: { flexDirection: "row", gap: 8, alignItems: "center" },
+  endpointColumn: { flex: 1, minWidth: 0, gap: 6 },
+  endpoint: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10,
+    backgroundColor: color.canvas, borderWidth: 1, borderColor: color.border, borderRadius: radius.control },
+  active: { borderColor: color.accent, backgroundColor: color.tint },
+  endpointDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.success },
+  destinationDot: { backgroundColor: color.error },
+  label: { ...type.note, fontWeight: "500", width: 28 },
+  name: { ...type.label, fontWeight: "600", flex: 1 },
+  placeholder: { color: color.muted, fontWeight: "400" },
+  swap: { width: 44, height: 44, borderRadius: radius.control, backgroundColor: color.tint, alignItems: "center", justifyContent: "center" },
+  swapIcon: { fontSize: 22, color: color.accent },
+  disabledIcon: { color: color.disabled },
+  disabled: { opacity: 0.55 },
+  row: { flexDirection: "row", gap: 8, alignItems: "center" },
+  query: { marginTop: 10 },
+  input: { ...ui.input, minWidth: 0, flex: 1, borderColor: color.accent },
+  shortcuts: { marginTop: 8 },
+  shortcut: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+    paddingVertical: 8, paddingHorizontal: 10, borderRadius: radius.control, backgroundColor: color.tint },
+  shortcutText: { ...type.label, color: color.accent },
+  sectionTitle: { ...type.note, fontWeight: "500", marginTop: 10, marginBottom: 2, paddingHorizontal: 8 },
+  recentRow: { flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.border },
+  recentPlace: { flex: 1, minWidth: 0, minHeight: 48, paddingVertical: 8, paddingHorizontal: 8, borderRadius: radius.control },
+  recentRemove: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
+  recentRemoveText: { fontSize: 20, color: color.muted },
   keyboardBar: { backgroundColor: color.canvas, borderTopWidth: 1, borderColor: color.border, alignItems: "flex-end", paddingHorizontal: 12 },
   confirm: { minWidth: 64 },
   androidBar: { position: "absolute", bottom: 0, left: 0, right: 0 },
-  panel: { ...ui.card, ...ui.floating, position: "absolute", top: 126, left: 12, right: 12, padding: 10 },
-  row: { flexDirection: "row", gap: 8, alignItems: "center" },
-  endpoint: { flex: 1, minWidth: 0, minHeight: 60, justifyContent: "center", padding: 8,
-    backgroundColor: color.canvas, borderWidth: 1, borderColor: color.border, borderRadius: radius.control },
-  endpointLabel: { flexDirection: "row", alignItems: "center", gap: 6 },
-  endpointDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: color.accent },
-  destinationDot: { backgroundColor: color.danger },
-  swap: { minWidth: 44, minHeight: 44, borderRadius: radius.control, backgroundColor: color.tint, alignItems: "center", justifyContent: "center" },
-  swapIcon: { fontSize: 24, color: color.accent },
-  disabledIcon: { color: color.disabled },
-  disabled: { opacity: 0.55 },
-  active: { borderColor: color.accent, backgroundColor: color.tint },
-  label: { ...type.note, fontWeight: "500" },
-  name: { ...type.label, fontWeight: "600" },
-  query: { marginTop: 10 },
-  input: { ...ui.input, minWidth: 0, flex: 1, borderColor: color.accent },
-  close: { paddingHorizontal: 8 },
   results: { maxHeight: 210 },
   result: { minHeight: 48, paddingVertical: 10, paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.border },
   address: { ...type.note, marginTop: 2 },

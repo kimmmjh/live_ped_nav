@@ -1,13 +1,14 @@
 import { Asset } from 'expo-asset';
 import { createUploadTask, FileSystemSessionType, FileSystemUploadType } from 'expo-file-system/legacy';
-import modelPart1 from '../assets/field-models/full-labels-20261124-part1.bin';
-import modelPart2 from '../assets/field-models/full-labels-20261124-part2.bin';
+import modelPart1 from '../assets/field-models/photo-human-test-20261125-part1.bin';
+import modelPart2 from '../assets/field-models/photo-human-test-20261125-part2.bin';
 import { preparePhoneModel, type BoardConnection, type PhoneModelStatus } from './fieldCapture';
 
-export const phoneModelBundle = 'sidewalk_cascade_full_labels_20261124';
+// Must match BUNDLE_ID and PARTS in Rubik_Pi_3/src/field_capture/phone_models.py.
+export const phoneModelBundle = 'sidewalk_cascade_photo_human_test_20261125';
 const modelParts = [
   { part: 1, size: 67108864, module: modelPart1 },
-  { part: 2, size: 54224332, module: modelPart2 },
+  { part: 2, size: 7050268, module: modelPart2 },
 ];
 export const modelBytes = modelParts.reduce((sum, item) => sum + item.size, 0);
 

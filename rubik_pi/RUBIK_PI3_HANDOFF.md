@@ -2,7 +2,7 @@
 
 구성은 **RUBIK Pi 3(QCS6490, ARM64) + Logitech C922 USB 카메라 + Android 또는 iOS 현장 촬영 앱**이다. 새 보드는 `sidewalk_cascade_full_labels_20261124` 원본으로 설정한다. 기준 보드에서 검증한 운영 환경은 Ubuntu 24.04.5, Python 3.12.3, OpenCV 4.6.0, ONNX Runtime QNN 1.23.0, QAIRT 2.46.0이다. 설치한 모델과 휴대폰 조합은 마지막 인수 시험에서 확인한다.
 
-휴대폰은 위치와 촬영 명령을 보내고 보드의 상태와 보관함을 읽는다. 촬영과 모델 판독은 보드에서 실행한다. 최신 앱에는 full-labels 모델 번들이 포함되며, 새 보드에 앱으로 전달할 수 있다. **작업실 Wi-Fi에서 첫 촬영을 성공시킨 뒤 핫스팟과 Tailscale을 시험**한다. 아래의 IP, 계정, 보드 이름은 새 장치의 실제 값으로 바꾼다.
+휴대폰은 위치와 촬영 명령을 보내고 보드의 상태와 보관함을 읽는다. 촬영과 모델 판독은 보드에서 실행한다. 최신 앱에는 `sidewalk_cascade_photo_human_test_20261125` 모델 번들(1차 DINOv3 Small 768×432, 2차 DINOv3 Base 672×384)이 포함되며, 같은 번들 ID의 보드 코드가 설치된 새 보드에 앱으로 전달할 수 있다. 아래 수동 설치 절차는 이전 full-labels 원본 기준이다. **작업실 Wi-Fi에서 첫 촬영을 성공시킨 뒤 핫스팟과 Tailscale을 시험**한다. 아래의 IP, 계정, 보드 이름은 새 장치의 실제 값으로 바꾼다.
 
 ## 1. 장비와 배포 파일 준비
 
@@ -215,7 +215,7 @@ sudo cp -r onnxruntime-qnn-1.23.0/onnxruntime \
 
 ### 앱으로 모델을 처음 설치하기
 
-최신 로컬 소스로 만든 Android 또는 iOS 네이티브 빌드에는 `rubik_pi/mobile/assets/field-models`의 두 파일이 포함된다. 보드와 휴대폰 사이에서 총 약 121MB가 전송된다. 처음 설치할 때는 작업실 Wi-Fi에서 아래 순서로 진행한다.
+최신 로컬 소스로 만든 Android 또는 iOS 네이티브 빌드에는 `rubik_pi/mobile/assets/field-models`의 두 파일이 포함된다. 보드와 휴대폰 사이에서 총 약 74MB가 전송된다. 앱의 `src/phoneModel.ts`와 보드의 `phone_models.py`는 같은 번들 ID와 조각 해시를 가져야 한다. 처음 설치할 때는 작업실 Wi-Fi에서 아래 순서로 진행한다.
 
 1. 3절의 QAIRT, FastRPC, Python과 OpenCV를 준비한다. 위 명령으로 보드 코드와 런타임을 설치한다. `/opt/rubik-field-capture/src/field_capture/phone_models.py`가 설치됐는지 확인한다.
 2. 5절의 환경 파일에서 `PYTHONPATH`를 설정하고 `RUBIK_FIELD_EXTRA_ARGS="--phone-model"`을 지정한 뒤 서비스를 시작한다. 기존 모델 경로도 함께 유지하려면 `--phone-model --model /기존/field.json`을 지정할 수 있다. 보드 상태 응답의 `phone_model`에 번들 ID와 설치 단계가 표시된다.

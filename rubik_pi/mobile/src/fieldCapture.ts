@@ -42,6 +42,10 @@ export type FieldTestRecord = {
     model_version: string;
     stage1: 'assessable' | 'unassessable';
     stage2?: 'passable' | 'blocked';
+    // Softmax probability of the label chosen at each stage, as reported by the board.
+    stage1_score?: number;
+    stage2_score?: number;
+    reason?: 'unassessable' | 'stage1_low_confidence' | 'stage2_low_confidence';
   } | null;
 };
 export type FieldTestPhoto = FieldTestRecord & { jpeg_base64: string };

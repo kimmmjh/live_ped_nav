@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, BackHandler, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import { NaverMapView, NaverMapPolylineOverlay, NaverMapMarkerOverlay, type NaverMapViewRef } from "@mj-studio/react-native-naver-map";
 import { naverRegionToCenter } from "./src/mapRegion";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
@@ -12,7 +12,7 @@ import { MapSettings } from "./src/MapSettings";
 
 import { currentLocationPlace } from "./src/currentLocation";
 
-import { PlaceSearch, type Place } from "./src/PlaceSearch";
+import { PlaceSearch, endpointName, type Endpoint, type Place } from "./src/PlaceSearch";
 
 import { useWalkingRoute } from "./src/useWalkingRoute";
 
@@ -24,6 +24,7 @@ import { CrossingSignals, crossingLabel } from "./src/CrossingSignals";
 import { RouteCards } from "./src/RouteCards";
 import { WalkingGuide } from "./src/WalkingGuide";
 import { ActionButton } from "./src/ActionButton";
+import { LocateIcon, PinIcon, SearchIcon } from "./src/Icons";
 import { color, fontFamily, radius, type, ui } from "./src/uiTheme";
 import type { Fix } from "./src/walkingGuidance";
 
@@ -76,8 +77,11 @@ function WalkMap() {
       locatingRef.current = false; setLocating(false);
     }
   };
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchVersion, setSearchVersion] = useState(0);
+  const [routeOpen, setRouteOpen] = useState(false);
+  const [routeTarget, setRouteTarget] = useState<Endpoint | null>(null);
+  const [pickTarget, setPickTarget] = useState<Endpoint | null>(null);
+  const [originPending, setOriginPending] = useState(false);
+  const cameraCenter = useRef({ latitude: initialRegion.latitude, longitude: initialRegion.longitude });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showMapDetails, setShowMapDetails] = useState(false);
   const map = useRef<NaverMapViewRef>(null);
@@ -165,6 +169,45 @@ function WalkMap() {
     coords: feature.geometry.coordinates.map(([longitude, latitude]) => ({ latitude, longitude })),
   })), [layer]);
 
+  const clearRoute = () => {
+    Keyboard.dismiss(); setOrigin(null); setDestination(null); setSelected(null);
+    setActiveGuide(null); setPosition(null); setRouteChoice({ key: "", index: 0 });
+  };
+  // Like commercial map apps, an empty origin starts as the current location and the destination search opens.
+  const openRoute = () => {
+    Keyboard.dismiss(); setSelected(null);
+    setRouteTarget(destination ? null : "destination"); setRouteOpen(true);
+    if (!origin) {
+      setOriginPending(true);
+      void currentLocationPlace().then(place => setOrigin(prev => prev ?? place))
+        .catch(() => undefined).finally(() => setOriginPending(false));
+    }
+  };
+  const selectEndpoint = (target: Endpoint, place: Place) => {
+    if (target === "origin") setOrigin(place); else setDestination(place);
+    setSelected(null);
+    setActiveGuide(null);
+    setPosition(null);
+    map.current?.animateCameraTo({ latitude: place.latitude, longitude: place.longitude, zoom: 16 });
+  };
+  const confirmPick = () => {
+    if (!pickTarget) return;
+    const { latitude, longitude } = cameraCenter.current;
+    selectEndpoint(pickTarget, { name: "지도에서 선택한 위치", address: `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`, latitude, longitude });
+    const other = pickTarget === "origin" ? destination : origin ?? (originPending || null);
+    setPickTarget(null);
+    if (!other) { setRouteTarget(pickTarget === "origin" ? "destination" : "origin"); setRouteOpen(true); }
+  };
+  const cancelPick = () => { setPickTarget(null); setRouteTarget(null); setRouteOpen(true); };
+  const onPickBack = useEffectEvent(() => { cancelPick(); return true; });
+  useEffect(() => {
+    if (!pickTarget) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => onPickBack());
+    return () => subscription.remove();
+  }, [pickTarget]);
+  const routeSummary = origin || destination
+    ? `${origin?.name ?? "출발지 선택"} → ${destination?.name ?? "도착지 선택"}` : null;
+
   const message = loadError
     ? "보행로를 불러오지 못했습니다. 지도를 움직여 다시 시도해 주세요."
     : null;
@@ -176,7 +219,11 @@ function WalkMap() {
         ref={map}
         style={styles.map}
         initialCamera={{ latitude: initialRegion.latitude, longitude: initialRegion.longitude, zoom: 12 }}
-        onCameraIdle={({ region: visibleRegion }) => setRegion(naverRegionToCenter(visibleRegion))}
+        onCameraChanged={({ latitude, longitude }) => { cameraCenter.current = { latitude, longitude }; }}
+        onCameraIdle={({ latitude, longitude, region: visibleRegion }) => {
+          cameraCenter.current = { latitude, longitude };
+          setRegion(naverRegionToCenter(visibleRegion));
+        }}
         isZoomGesturesEnabled={true}
         isShowZoomControls={false}
         isTiltGesturesEnabled={false}
@@ -214,18 +261,40 @@ function WalkMap() {
         {destination && <NaverMapMarkerOverlay latitude={destination.latitude} longitude={destination.longitude}
           tintColor="#dc2626" caption={{ text: "도착", textSize: 14 }} />}
       </NaverMapView>
-      <Pressable accessibilityRole="button" accessibilityLabel="설정 열기"
-        style={({ pressed }) => [ui.card, ui.floating, styles.settingsButton, pressed && ui.pressed]}
-        onPress={() => { Keyboard.dismiss(); setSettingsOpen(true); }}>
-        <Text style={styles.settingsLabel}>⚙ 설정</Text>
-      </Pressable>
-      {(searchOpen || origin || destination) && <Pressable accessibilityRole="button" accessibilityLabel="경로 메뉴 닫기"
-        style={({ pressed }) => [ui.card, ui.floating, styles.closeRoute, pressed && ui.pressed]} onPress={() => {
-          Keyboard.dismiss(); setOrigin(null); setDestination(null); setSelected(null);
-          setActiveGuide(null); setPosition(null); setSearchOpen(false);
-          setRouteChoice({ key: "", index: 0 }); setSearchVersion(value => value + 1);
-        }}><Text style={styles.closeRouteText}>×</Text></Pressable>}
-      {(routeLoading || routeError || route) && !selected && !guiding && <View style={[styles.routeInfo, (routeLoading || routeError) && styles.routeFeedback]}>
+      {pickTarget && <>
+        <View pointerEvents="none" style={styles.pickCenter}>
+          <View style={styles.pickPin}><PinIcon size={30} color={pickTarget === "origin" ? color.success : color.error} /></View>
+        </View>
+        <View pointerEvents="none" style={[ui.card, ui.floating, styles.pickHint]}>
+          <Text style={type.label}>지도를 움직여 {endpointName[pickTarget]}에 핀을 맞추세요</Text>
+        </View>
+        <View style={[styles.startBar, styles.pickBar]}>
+          <ActionButton label="취소" variant="secondary" onPress={cancelPick} style={styles.pickCancel} />
+          <ActionButton label={`이 위치를 ${endpointName[pickTarget]}로`} onPress={confirmPick} style={styles.pickConfirm} />
+        </View>
+      </>}
+      {!routeOpen && !pickTarget && <View style={styles.topBar} pointerEvents="box-none">
+        <Pressable accessibilityRole="button" accessibilityLabel="설정 열기"
+          style={({ pressed }) => [ui.card, ui.floating, styles.settingsButton, pressed && ui.pressed]}
+          onPress={() => { Keyboard.dismiss(); setSettingsOpen(true); }}>
+          <Text style={styles.settingsLabel}>⚙ 설정</Text>
+        </Pressable>
+        <View style={[ui.card, ui.floating, styles.routeBar]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={routeSummary ? `길 찾기 열기, ${routeSummary}` : "길 찾기 열기"}
+            style={({ pressed }) => [styles.routeBarOpen, pressed && ui.pressed]}
+            onPress={openRoute}>
+            <SearchIcon />
+            <Text numberOfLines={1} style={[styles.routeBarText, !routeSummary && styles.routeBarPlaceholder]}>
+              {routeSummary ?? "길 찾기…"}
+            </Text>
+          </Pressable>
+          {routeSummary && <Pressable accessibilityRole="button" accessibilityLabel="경로 지우기" onPress={clearRoute}
+            style={({ pressed }) => [styles.routeBarClear, pressed && ui.pressed]}>
+            <Text style={styles.routeBarClearText}>×</Text>
+          </Pressable>}
+        </View>
+      </View>}
+      {(routeLoading || routeError || route) && !selected && !guiding && !routeOpen && !pickTarget && <View style={[styles.routeInfo, (routeLoading || routeError) && styles.routeFeedback]}>
         {route && <CrossingSignals crossings={crossings} responses={crossingResponses} counts={crossingCounts} now={signalNow}
           onSelect={crossing => map.current?.animateCameraTo({ latitude: crossing.center[1], longitude: crossing.center[0], zoom: 18 })} />}
         {routeLoading ? <Text style={type.body}>도보 경로 찾는 중…</Text> : routeError ? <>
@@ -234,7 +303,7 @@ function WalkMap() {
         </> : routes && <RouteCards key={requestKey} routes={routes} selectedIndex={routeIndex}
           onSelect={index => { setRouteChoice({ key: requestKey, index }); setSelected(null); }} />}
       </View>}
-      {route && !selected && !guiding && <View style={styles.startBar}>
+      {route && !selected && !guiding && !routeOpen && !pickTarget && <View style={styles.startBar}>
         <ActionButton label={`경로 ${routeIndex + 1} 안내 시작`} style={styles.startButton}
           onPress={() => {
             Keyboard.dismiss();
@@ -242,20 +311,16 @@ function WalkMap() {
             setActiveGuide(guideKey); setSelected(null);
           }} />
       </View>}
-      <PlaceSearch key={searchVersion} onSearchOpen={setSearchOpen} origin={origin} destination={destination} onSwap={() => {
+      {routeOpen && <PlaceSearch origin={origin} destination={destination} originPending={originPending} initialTarget={routeTarget}
+        onClose={() => setRouteOpen(false)} onClear={clearRoute}
+        onPickOnMap={target => { Keyboard.dismiss(); setRouteOpen(false); setPickTarget(target); }} onSwap={() => {
         setOrigin(destination);
         setDestination(origin);
         setRouteChoice({ key: "", index: 0 });
         setSelected(null);
         setActiveGuide(null);
         setPosition(null);
-      }} onSelect={(target, place) => {
-        if (target === "origin") setOrigin(place); else setDestination(place);
-        setSelected(null);
-        setActiveGuide(null);
-        setPosition(null);
-        map.current?.animateCameraTo({ latitude: place.latitude, longitude: place.longitude, zoom: 16 });
-      }} />
+      }} onSelect={selectEndpoint} />}
       {message && (
         <View style={[ui.card, ui.floating, styles.notice]} pointerEvents="none">
           <Text style={type.body}>{message}</Text>
@@ -264,12 +329,12 @@ function WalkMap() {
       {guiding && route && <WalkingGuide key={guideKey} route={route} crossings={crossings} responses={crossingResponses} counts={crossingCounts}
         onStop={() => { setActiveGuide(null); setPosition(null); }} onPosition={onPosition} />}
       {selected && <SignalPanel key={selected.id} intersection={selected} onClose={() => setSelected(null)} />}
-      {!selected && !searchOpen && <Pressable accessibilityRole="button" accessibilityLabel="내 현위치로 지도 이동"
+      {!selected && !routeOpen && <Pressable accessibilityRole="button" accessibilityLabel="내 현위치로 지도 이동"
         accessibilityState={{ disabled: locating, busy: locating }} disabled={locating}
         onPress={() => void moveToCurrentLocation()}
         style={({ pressed }) => [ui.card, ui.floating, styles.locateButton,
-          { bottom: !guiding && (route || routeLoading || routeError) ? 380 : 24 }, pressed && ui.pressed]}>
-        {locating ? <ActivityIndicator color={color.accent} /> : <Text style={styles.locateIcon}>◎</Text>}
+          { bottom: pickTarget ? 110 : !guiding && (route || routeLoading || routeError) ? 380 : 24 }, pressed && ui.pressed]}>
+        {locating ? <ActivityIndicator color={color.route} /> : <LocateIcon size={26} color={color.route} />}
       </Pressable>}
       {settingsOpen && <MapSettings showMapDetails={showMapDetails} onClose={() => setSettingsOpen(false)}
         onChangeMapDetails={value => {
@@ -290,16 +355,28 @@ const styles = StyleSheet.create({
     height: "100%",
   },
   locateButton: { position: "absolute", right: 16, width: 48, height: 48, borderRadius: radius.card, alignItems: "center", justifyContent: "center" },
-  locateIcon: { fontSize: 30, color: color.accent },
-  closeRoute: { position: "absolute", top: 60, right: 12, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
-  closeRouteText: { fontSize: 28, color: color.accent },
-  settingsButton: { position: "absolute", top: 60, left: 12, minHeight: 44, justifyContent: "center", paddingHorizontal: 14, borderRadius: radius.control },
+  topBar: { position: "absolute", top: 60, left: 12, right: 12, flexDirection: "row", gap: 8 },
+  settingsButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14, borderRadius: radius.control },
   settingsLabel: { ...type.label, color: color.accent },
+  routeBar: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", borderRadius: radius.control },
+  routeBarOpen: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12,
+    borderRadius: radius.control },
+  routeBarText: { ...type.label, flex: 1 },
+  routeBarPlaceholder: { color: color.muted, fontWeight: "400" },
+  routeBarClear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  routeBarClearText: { fontSize: 24, color: color.muted },
   routeInfo: { position: "absolute", bottom: 104, left: 12, right: 12 },
   routeFeedback: { ...ui.card, ...ui.floating, padding: 14 },
   startBar: { position: "absolute", bottom: 0, left: 0, right: 0, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 34,
     backgroundColor: color.surface, borderTopColor: color.border, borderTopWidth: 1 },
   startButton: { minHeight: 50 },
+  pickCenter: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
+  // PinIcon is 30 × 45; lift it so the stem tip sits on the map centre.
+  pickPin: { transform: [{ translateY: -22.5 }] },
+  pickHint: { position: "absolute", top: 60, alignSelf: "center", maxWidth: "90%", paddingVertical: 10, paddingHorizontal: 14 },
+  pickBar: { flexDirection: "row", gap: 8 },
+  pickCancel: { minHeight: 50, flex: 1 },
+  pickConfirm: { minHeight: 50, flex: 2 },
   retry: { alignSelf: "flex-start", marginTop: 8 },
   notice: {
     position: "absolute",

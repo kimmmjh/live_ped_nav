@@ -208,7 +208,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
         <Text selectable style={styles.command}>{`sudo grep '^RUBIK_FIELD_CONTROL_TOKEN=' /etc/rubik-field-capture.env`}</Text>
         <Text style={styles.note}>= 뒤의 값을 따옴표 없이 앱에 입력하세요. 명령 결과가 비어 있거나 접근 권한이 없으면 보드 관리자에게 현장 촬영 연결 키를 요청하세요.</Text>
       </View>
-      <Text style={styles.note}>새 보드에 모델이 필요하면 앱에 포함된 약 121MB를 전송합니다.</Text>
+      <Text style={styles.note}>새 보드에 모델이 필요하면 앱에 포함된 약 {Math.round(modelBytes / 1e6)}MB를 전송합니다.</Text>
       <Action label={busy ? '연결 확인 중' : '보드 연결'} onPress={connect} disabled={busy} />
       {connection && <Action label="연결 변경 취소" onPress={() => { setAddress(connection.url); setToken(''); setEditing(false); setError(null); }} disabled={busy} secondary />}
     </View>}
