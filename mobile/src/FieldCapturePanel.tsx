@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { AppState, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import {
   boardConnection, getBoardStatus, loadBoardConnection, reconcileCaptureSession, saveBoardConnection,
   startFieldCapture, stopFieldCapture, type BoardConnection, type BoardStatus,
 } from './fieldCapture';
 import { modelBytes, modelErrors, phoneModelBundle, transferPhoneModel } from './phoneModel';
+import { ActionButton } from './ActionButton';
+import { CapturePreview } from './CapturePreview';
+import { color, radius, type, ui } from './uiTheme';
 
 const statusLabels = { idle: '촬영 대기', starting: '카메라 연결 중', running: '촬영 중', stopping: '촬영 정리 중', error: '촬영 중단' };
 const verdictLabels = { passable: '원활', blocked: '불가', hold: '보류' };
@@ -33,8 +36,6 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
-  const [preview, setPreview] = useState(0);
-  const [previewFailed, setPreviewFailed] = useState(false);
   const [testMode, setTestMode] = useState(false);
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const acting = useRef(false);
@@ -96,7 +97,6 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
         if (!mounted || acting.current) return;
         setStatus(next);
         setOffline(false);
-        if (!next.camera_ready) setPreview(0);
         if (!automaticTransfer.current && !next.session_id &&
             next.phone_model?.phase === 'pending' && next.phone_model.bundle_id === phoneModelBundle) {
           automaticTransfer.current = true;
@@ -124,7 +124,6 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
       setStatus(nextStatus);
       setOffline(false);
       setToken('');
-      setPreview(0);
       setEditing(false);
     });
   }
@@ -134,7 +133,6 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
     const id = status?.session_id;
     void perform(async () => {
       if (id) {
-        setPreview(0);
         await stopFieldCapture(connection, id);
       } else {
         await startFieldCapture(connection, testMode);
@@ -170,26 +168,46 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
 
   const canStop = Boolean(status?.session_id && status.state !== 'stopping');
   const canStart = Boolean(status && !status.session_id && !offline && !modelActive && !modelNeeded);
+  const previewSession = status?.state === 'starting' || status?.state === 'running' ? status.session_id : null;
   const heading = offline ? '보드 연결 끊김' : status ? statusLabels[status.state] : '보드 확인 중';
+  const stateColor = offline || status?.state === 'error' ? color.textError
+    : status?.state === 'running' ? color.textSuccess : color.muted;
+  const captureAction = <Action label={busy ? '처리 중' : canStop ? '촬영 중지' : status?.state === 'stopping' ? '촬영 정리 중' : testMode ? '테스트 촬영 시작' : '촬영 시작'}
+    onPress={changeCapture} disabled={busy || (!canStart && !canStop) || (canStart && testMode && !status?.test_records_supported)} stop={canStop} />;
+
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
     {loading && <Text style={styles.note}>저장한 연결 확인 중</Text>}
     {editing && <View style={styles.form}>
       <Text style={styles.label}>보드 주소</Text>
       <TextInput accessibilityLabel="보드 주소" value={address} onChangeText={setAddress} autoCapitalize="none"
-        autoCorrect={false} keyboardType="url" placeholder="192.168.43.100:8765" placeholderTextColor="#546875"
+        autoCorrect={false} keyboardType="url" placeholder="192.168.43.100:8765" placeholderTextColor={color.muted} selectionColor={color.accent}
         editable={!busy} style={styles.input} />
       <Text style={styles.label}>연결 키</Text>
       <TextInput accessibilityLabel="연결 키" value={token} onChangeText={setToken} secureTextEntry
-        autoCapitalize="none" autoCorrect={false} editable={!busy} returnKeyType="done" onSubmitEditing={connect} style={styles.input} />
+        autoCapitalize="none" autoCorrect={false} editable={!busy} returnKeyType="done" onSubmitEditing={connect}
+        selectionColor={color.accent} style={styles.input} />
+      <View style={styles.keyGuide}>
+        <Text accessibilityRole="header" style={styles.label}>연결 키 확인 방법</Text>
+        {connection && <Text style={styles.note}>같은 보드의 주소만 바뀌었다면 기존 연결 키를 입력하세요.</Text>}
+        <Text style={styles.note}>보드에 연결한 터미널에서 아래 명령을 실행하세요. SSH로 접속해도 됩니다.</Text>
+        <Text selectable style={styles.command}>{`sudo grep '^RUBIK_FIELD_CONTROL_TOKEN=' /etc/rubik-field-capture.env`}</Text>
+        <Text style={styles.note}>= 뒤의 값을 따옴표 없이 앱에 입력하세요. 명령 결과가 비어 있거나 접근 권한이 없으면 보드 관리자에게 현장 촬영 연결 키를 요청하세요.</Text>
+      </View>
       <Text style={styles.note}>보드와 같은 Wi-Fi 또는 같은 Tailscale 네트워크에 연결한 뒤 입력해 주세요.</Text>
       <Text style={styles.note}>새 보드에 모델이 필요하면 앱에 포함된 약 121MB를 전송합니다.</Text>
       <Action label={busy ? '연결 확인 중' : '보드 연결'} onPress={connect} disabled={busy} />
       {connection && <Action label="연결 변경 취소" onPress={() => { setAddress(connection.url); setToken(''); setEditing(false); setError(null); }} disabled={busy} secondary />}
     </View>}
     {connection && !editing && <>
+      {status?.session_id && captureAction}
+      {previewSession && <CapturePreview key={previewSession} connection={connection}
+        ready={status?.camera_ready === true} online={!offline} active={foreground && !busy} />}
       <View style={styles.summary}>
         <View style={styles.summaryHeading}>
-          <Text accessibilityRole="header" style={styles.state}>{heading}</Text>
+          <View style={styles.stateLine}>
+            <View style={[styles.stateDot, { backgroundColor: stateColor }]} />
+            <Text accessibilityRole="header" style={[styles.state, { color: stateColor }]}>{heading}</Text>
+          </View>
           {status && <Text style={styles.note}>{status.board_id}</Text>}
         </View>
         {offline && <Text style={styles.note}>Wi-Fi 또는 Tailscale 연결과 보드 주소를 확인해 주세요. 아래 수치는 마지막으로 받은 값입니다.</Text>}
@@ -223,18 +241,10 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
             ? '보드의 현장 촬영 서비스를 업데이트해 주세요.' : '사진·시각·GPS·판정·처리 시간을 촬영 세션에 저장합니다.'}</Text>
         </View>
         <Switch accessibilityLabel="테스트 모드" value={status?.session_id ? status.test_mode === true : testMode}
+          trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface}
           onValueChange={setTestMode} disabled={busy || !canStart || !status?.test_records_supported} />
       </View>
-      <Action label={busy ? '처리 중' : canStop ? '촬영 중지' : status?.state === 'stopping' ? '촬영 정리 중' : testMode ? '테스트 촬영 시작' : '촬영 시작'}
-        onPress={changeCapture} disabled={busy || (!canStart && !canStop) || (canStart && testMode && !status?.test_records_supported)} stop={canStop} />
-      {status?.camera_ready && !offline && <Action label={preview ? '미리보기 새로 고침' : '카메라 사진 보기'}
-        onPress={() => { setPreviewFailed(false); setPreview(value => value + 1); }} secondary />}
-      {preview > 0 && !offline && <>
-        <Image key={preview} accessibilityLabel="보드 카메라 미리보기" style={styles.preview} resizeMode="contain"
-          source={{ uri: `${connection.url}/v1/preview`, headers: { Authorization: `Bearer ${connection.token}` }, cache: 'reload' }}
-          onError={() => setPreviewFailed(true)} />
-        {previewFailed && <Text style={styles.note}>카메라 사진을 불러오지 못했습니다.</Text>}
-      </>}
+      {!status?.session_id && captureAction}
       <Action label="보드 주소 변경" onPress={() => { setEditing(true); setError(null); }} secondary disabled={busy || Boolean(status?.session_id && !offline)} />
     </>}
     <Action label="테스트 촬영 보관함" onPress={() => onOpenRecords(connection)} secondary />
@@ -243,39 +253,39 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
 }
 
 function StatusRow({ label, value }: { label: string; value: string }) {
-  return <View style={styles.row}><Text style={styles.note}>{label}</Text><Text style={styles.value}>{value}</Text></View>;
+  return <View style={styles.row}><Text style={styles.rowLabel}>{label}</Text><Text style={styles.value}>{value}</Text></View>;
 }
 
 function Action({ label, onPress, disabled, secondary, stop }: {
   label: string; onPress: () => void; disabled?: boolean; secondary?: boolean; stop?: boolean;
 }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} disabled={disabled}
-    style={({ pressed }) => [styles.button, secondary && styles.secondary, stop && styles.stop, (pressed || disabled) && styles.dimmed]}
-    onPress={onPress}><Text style={[styles.buttonText, secondary && styles.secondaryText]}>{label}</Text></Pressable>;
+  return <ActionButton label={label} onPress={onPress} disabled={disabled}
+    variant={stop ? 'destructive' : secondary ? 'secondary' : 'primary'} style={styles.action} />;
 }
 
 const styles = StyleSheet.create({
   content: { gap: 12, paddingBottom: 8 },
-  form: { gap: 10 },
-  label: { color: '#152938', fontSize: 15, fontWeight: '600' },
-  input: { borderColor: '#bdccd4', borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, minHeight: 48, fontSize: 16, color: '#152938' },
-  summary: { backgroundColor: '#f3f7f9', borderLeftWidth: 4, borderLeftColor: '#1d4f63', padding: 14, gap: 8 },
-  summaryHeading: { gap: 3, paddingBottom: 4 },
-  model: { gap: 6, paddingVertical: 4 },
-  progress: { height: 5, borderRadius: 3, backgroundColor: '#e0eaef', overflow: 'hidden' },
-  progressFill: { height: '100%', backgroundColor: '#1d4f63' },
-  mode: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
+  form: { ...ui.card, padding: 14, gap: 10 },
+  label: type.label,
+  input: ui.input,
+  keyGuide: { backgroundColor: color.canvas, borderRadius: radius.control, padding: 10, gap: 5 },
+  command: { ...type.note, color: color.text, fontFamily: Platform.select({ android: 'monospace', ios: 'Menlo' }),
+    backgroundColor: color.surface, borderRadius: radius.control, padding: 8 },
+  summary: { ...ui.card, padding: 14, gap: 8 },
+  summaryHeading: { gap: 3, paddingBottom: 6 },
+  stateLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stateDot: { width: 8, height: 8, borderRadius: 4 },
+  model: { ...ui.card, gap: 8, padding: 14 },
+  progress: { height: 8, borderRadius: radius.pill, backgroundColor: color.tint, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: radius.pill, backgroundColor: color.accent },
+  mode: { ...ui.card, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
   modeText: { flex: 1, gap: 3 },
-  state: { fontSize: 24, color: '#152938', fontWeight: '700' },
-  row: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#bdccd4', paddingTop: 7, gap: 2 },
-  value: { color: '#152938', fontSize: 15, fontWeight: '600' },
-  note: { color: '#425863', fontSize: 13, lineHeight: 19 },
-  error: { color: '#9b352e', fontSize: 14, lineHeight: 21 },
-  button: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1d4f63', borderRadius: 8, minHeight: 48, padding: 11 },
-  secondary: { backgroundColor: '#f3f7f9' },
-  secondaryText: { color: '#183f50' },
-  stop: { backgroundColor: '#9b352e' },
-  dimmed: { opacity: 0.65 },
-  buttonText: { color: '#ffffff', fontSize: 15, fontWeight: '700', textAlign: 'center' },
-  preview: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#152938', borderRadius: 8 },
+  state: { ...type.title, flexShrink: 1 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 8,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border, paddingTop: 7 },
+  rowLabel: { ...type.note, flexShrink: 1 },
+  value: { ...type.body, ...type.number, fontWeight: '700', flexShrink: 1 },
+  note: type.note,
+  error: ui.error,
+  action: { minHeight: 48 },
 });

@@ -5,7 +5,7 @@ const path = require("node:path");
 const { promisify } = require("node:util");
 
 const config = getDefaultConfig(__dirname);
-config.resolver.assetExts = [...new Set([...config.resolver.assetExts, "bin"])];
+config.resolver.assetExts = [...new Set([...config.resolver.assetExts, "bin", "txt"])];
 const sdkRoot = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT ||
   (process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Android", "Sdk"));
 const sdkAdb = sdkRoot && path.join(sdkRoot, "platform-tools", process.platform === "win32" ? "adb.exe" : "adb");

@@ -127,6 +127,27 @@ export async function getBoardStatus(connection: BoardConnection) {
   return status;
 }
 
+export async function getBoardPreview(connection: BoardConnection, signal: AbortSignal) {
+  const response = await fetch(`${connection.url}/v1/preview`, {
+    headers: { Authorization: `Bearer ${connection.token}`, 'Cache-Control': 'no-store' },
+    signal,
+  });
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('image/jpeg')) {
+    throw new Error('카메라 사진을 불러오지 못했습니다.');
+  }
+
+  const jpeg = await response.blob();
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('카메라 사진을 표시할 수 없습니다.'));
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(jpeg);
+  });
+}
+
 export function preparePhoneModel(connection: BoardConnection, bundle: string) {
   return request<{ accepted: boolean }>(connection, `phone-model/${encodeURIComponent(bundle)}/prepare`, {});
 }

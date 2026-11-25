@@ -5,9 +5,12 @@ import {
   getFieldTestPhoto, getFieldTestSessionRecords, type BoardConnection, type FieldTestPhoto, type FieldTestRecord, type FieldTestSession,
 } from './fieldCapture';
 import { getSavedFieldTestPhoto, getSavedFieldTestSessionRecords, saveFieldTestPhoto } from './fieldTestStorage';
+import { ActionButton } from './ActionButton';
+import { StatusTag } from './StatusTag';
+import { color, radius, type, ui } from './uiTheme';
 
 const verdicts = { passable: '원활', blocked: '불가', hold: '보류' };
-const outcomes = { passable: '#166344', blocked: '#9b352e', hold: '#775710' };
+const outcomes = { passable: 'positive', blocked: 'danger', hold: 'warning' } as const;
 const fullTime = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'medium' });
 const clock = new Intl.DateTimeFormat('ko-KR', { timeStyle: 'medium' });
 const emptyRecords: FieldTestRecord[] = [];
@@ -130,26 +133,26 @@ export function FieldTestSessionView({ session, connection, onBack }: {
   return <View style={styles.flex}>
     <View style={[styles.flex, selected && styles.hidden]}>
       <View style={styles.header}>
-        <Action label="세션 목록" onPress={onBack} />
-        <Text style={styles.note}>{session.board_id}</Text>
+        <ActionButton variant="secondary" label="세션 목록" onPress={onBack} />
+        <Text style={styles.boardId}>{session.board_id}</Text>
       </View>
       <Text style={styles.title} accessibilityRole="header">{fullTime.format(session.first_captured_at_ms)}</Text>
       <View style={styles.meta}>
         <Text style={styles.note}>사진 {total}장 · 위치 {session.located_count}장</Text>
-        {connection && <Action disabled={!records?.length || saving || hasCompletedCopy}
+        {connection && <ActionButton disabled={!records?.length || saving || hasCompletedCopy}
           label={hasCompletedCopy ? '휴대폰에 저장됨' : saving ? `저장 중 ${savedCount ?? 0}/${total}` : '세션 전체 저장'}
           onPress={() => void saveSession()} />}
       </View>
       {saveError && <Text style={styles.error} accessibilityRole="alert">{saveError} 다시 누르면 이어서 저장합니다.</Text>}
       {!records && (loadError ? <View style={styles.message}>
         <Text style={styles.error} accessibilityRole="alert">{loadError}</Text>
-        <Action label="다시 시도" onPress={() => { setLoadError(null); setRevision(revision + 1); }} />
-      </View> : <ActivityIndicator style={styles.message} color="#1d4f63" />)}
+        <ActionButton variant="secondary" label="다시 시도" onPress={() => { setLoadError(null); setRevision(revision + 1); }} />
+      </View> : <ActivityIndicator style={styles.message} color={color.accent} />)}
       {records && <>
         {points.length > 0 ? <View style={styles.mapPanel}>
           <NaverMapView ref={map} style={styles.flex} initialRegion={region}
             isRotateGesturesEnabled={false} isTiltGesturesEnabled={false} isShowLocationButton={false} isShowZoomControls={false}>
-            {track.length > 1 && <NaverMapPolylineOverlay coords={track} width={4} color="#256a7e" />}
+            {track.length > 1 && <NaverMapPolylineOverlay coords={track} width={4} color={color.route} />}
             {points.map(group => {
               const multiple = group.items.length > 1;
               const marker = multiple ? `${group.items.length}장` : undefined;
@@ -159,25 +162,24 @@ export function FieldTestSessionView({ session, connection, onBack }: {
                 isHideCollidedCaptions={true} onTap={() => openPoint(group)} />;
             })}
           </NaverMapView>
-          <View style={styles.fitButton}><Action label="전체 위치"
+          <View style={styles.fitButton}><ActionButton variant="secondary" label="전체 위치"
             onPress={() => map.current?.animateRegionTo({ ...region, duration: 250 })} /></View>
         </View> : <Text style={styles.message}>이 세션에 지도에 표시할 GPS 기록이 없습니다.</Text>}
         <View style={styles.timelineHeader}>
           <Text accessibilityRole="header" style={styles.timelineTitle}>{point ? `이 위치의 사진 ${point.items.length}장` : '촬영 순서'}</Text>
-          {point && <Action label="모든 사진" onPress={() => setPoint(null)} />}
+          {point && <ActionButton variant="ghost" label="모든 사진" onPress={() => setPoint(null)} />}
         </View>
         <FlatList style={styles.flex} data={point?.items ?? items} keyExtractor={item => item.record.id}
           ListEmptyComponent={<Text style={styles.note}>촬영 기록이 없습니다.</Text>}
           renderItem={({ item }) => <Pressable accessibilityRole="button"
-            style={({ pressed }) => [styles.timelineRow, pressed && styles.pressed]} onPress={() => setSelected(item)}>
+            style={({ pressed }) => [styles.timelineRow, pressed && ui.pressed]} onPress={() => setSelected(item)}>
             <Text style={styles.number}>{item.number}</Text>
             <View style={styles.rowBody}>
               <Text style={styles.value}>{clock.format(item.record.captured_at_ms)}</Text>
               <Text style={styles.note}>{processingText(item.record)}{item.record.location ? '' : ' · 위치 없음'}</Text>
             </View>
-            <Text style={[styles.outcome, item.record.decision && { color: outcomes[item.record.decision.verdict] }]}>
-              {decisionText(item.record)}
-            </Text>
+            <View style={styles.outcome}><StatusTag label={decisionText(item.record)}
+              tone={item.record.decision ? outcomes[item.record.decision.verdict] : undefined} /></View>
           </Pressable>} />
       </>}
     </View>
@@ -229,9 +231,9 @@ function PhotoDetail({ item, connection, onBack }: { item: TimelineItem; connect
   }
 
   return <ScrollView style={styles.flex} contentContainerStyle={styles.detail}>
-    <View style={styles.header}><Action label="세션 지도로 돌아가기" onPress={onBack} /></View>
+    <View style={styles.header}><ActionButton variant="secondary" label="세션 지도로 돌아가기" onPress={onBack} /></View>
     <Text style={styles.title} accessibilityRole="header">{number}번째 사진</Text>
-    {loading && <ActivityIndicator color="#1d4f63" />}
+    {loading && <ActivityIndicator color={color.accent} />}
     {photo && <Image accessibilityLabel={`${number}번째 보드 촬영 사진`} style={styles.photo} resizeMode="contain"
       source={{ uri: `data:image/jpeg;base64,${photo.jpeg_base64}` }} onError={() => setError('사진을 표시할 수 없습니다.')} />}
     <Fact label="촬영 시각" value={fullTime.format(record.captured_at_ms)} />
@@ -247,8 +249,8 @@ function PhotoDetail({ item, connection, onBack }: { item: TimelineItem; connect
       : '촬영 시점에 유효한 위치 없음'} />
     {record.location && <Fact label="GPS 측정 시각" value={fullTime.format(record.location.timestamp_ms)} />}
     {error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
-    {error && !photo && connection && <Action label="사진 다시 불러오기" onPress={() => { setError(null); setLoading(true); setRevision(revision + 1); }} />}
-    {photo && connection && <Action label={saved ? '휴대폰에 저장됨' : saving ? '저장 중' : '이 사진만 저장'}
+    {error && !photo && connection && <ActionButton variant="secondary" label="사진 다시 불러오기" onPress={() => { setError(null); setLoading(true); setRevision(revision + 1); }} />}
+    {photo && connection && <ActionButton label={saved ? '휴대폰에 저장됨' : saving ? '저장 중' : '이 사진만 저장'}
       disabled={saved || saving} onPress={() => void save()} />}
   </ScrollView>;
 }
@@ -257,38 +259,27 @@ function Fact({ label, value }: { label: string; value: string }) {
   return <View style={styles.fact}><Text style={styles.note}>{label}</Text><Text style={styles.value}>{value}</Text></View>;
 }
 
-function Action({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} disabled={disabled}
-    style={({ pressed }) => [styles.button, (pressed || disabled) && styles.dimmed]} onPress={onPress}>
-    <Text style={styles.buttonText}>{label}</Text>
-  </Pressable>;
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   hidden: { display: 'none' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
-  title: { color: '#152938', fontSize: 19, fontWeight: '700', lineHeight: 26 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 },
+  title: { ...type.title, ...type.number },
   meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
-  note: { color: '#425863', fontSize: 13, lineHeight: 19 },
-  value: { color: '#152938', fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  mapPanel: { position: 'relative', flex: 1.2, minHeight: 162, overflow: 'hidden', borderRadius: 12, borderColor: '#bdccd4',
-    borderWidth: StyleSheet.hairlineWidth, backgroundColor: '#f0f6f8' },
+  note: type.note,
+  boardId: { ...type.note, flexShrink: 1, textAlign: 'right' },
+  value: { ...type.label, ...type.number },
+  mapPanel: { ...ui.card, position: 'relative', flex: 1.2, minHeight: 162, overflow: 'hidden' },
   fitButton: { position: 'absolute', top: 8, right: 8 },
   timelineHeader: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginTop: 5 },
-  timelineTitle: { color: '#152938', fontSize: 16, fontWeight: '700' },
-  timelineRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#bdccd4' },
-  pressed: { backgroundColor: '#f0f6f8' },
-  number: { color: '#256a7e', fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'], minWidth: 36, textAlign: 'center' },
+  timelineTitle: { ...type.label, flexShrink: 1 },
+  timelineRow: { ...ui.card, minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, marginBottom: 6 },
+  number: { ...type.label, ...type.number, color: color.accent, backgroundColor: color.tint, borderRadius: radius.control,
+    overflow: 'hidden', minWidth: 34, padding: 4, textAlign: 'center' },
   rowBody: { flex: 1 },
-  outcome: { color: '#425863', fontSize: 14, fontWeight: '700' },
-  message: { color: '#425863', fontSize: 14, lineHeight: 21, marginVertical: 12, gap: 8 },
+  outcome: { maxWidth: '38%', flexShrink: 1 },
+  message: { ...type.note, marginVertical: 12, gap: 8 },
   detail: { gap: 10, paddingBottom: 12 },
-  photo: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#152938', borderRadius: 8 },
-  fact: { gap: 2, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#bdccd4', paddingBottom: 7 },
-  button: { minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, backgroundColor: '#f0f6f8', paddingHorizontal: 10 },
-  buttonText: { color: '#183f50', fontSize: 14, fontWeight: '700' },
-  dimmed: { opacity: 0.65 },
-  error: { color: '#9b352e', fontSize: 14, lineHeight: 21 },
+  photo: { width: '100%', aspectRatio: 16 / 9, backgroundColor: color.text, borderRadius: radius.card },
+  fact: { ...ui.card, gap: 2, padding: 10 },
+  error: ui.error,
 });

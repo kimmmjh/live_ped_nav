@@ -3,6 +3,8 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 import { FieldTestSessionView } from './FieldTestSessionView';
 import { getFieldTestSessions, type BoardConnection, type FieldTestSession, type FieldTestSessionPage } from './fieldCapture';
 import { getSavedFieldTestSessions } from './fieldTestStorage';
+import { ActionButton } from './ActionButton';
+import { color, radius, type, ui } from './uiTheme';
 
 type Source = 'board' | 'phone';
 const sourceLabels = { board: '보드 기록', phone: '휴대폰 저장' };
@@ -19,7 +21,7 @@ export function FieldTestRecords({ connection }: { connection: BoardConnection |
       <View style={styles.tabs}>
         {(['board', 'phone'] as const).map(value =>
           <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: value === source }}
-            style={[styles.tab, source === value && styles.tabActive]} onPress={() => setSource(value)}>
+            style={({ pressed }) => [styles.tab, source === value && styles.tabActive, pressed && ui.pressed]} onPress={() => setSource(value)}>
             <Text style={[styles.tabText, source === value && styles.activeText]}>{sourceLabels[value]}</Text>
           </Pressable>)}
       </View>
@@ -63,7 +65,7 @@ function SessionList({ source, connection, onOpen }: {
   return <FlatList style={styles.screen} data={sessions} keyExtractor={item => item.session_id}
     refreshing={loading && sessions.length > 0 && next === null} onRefresh={() => void load(null)}
     renderItem={({ item }) => <Pressable accessibilityRole="button" onPress={() => onOpen(item)}
-      style={({ pressed }) => [styles.session, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.session, pressed && ui.pressed]}>
       <View style={styles.info}>
         <Text style={styles.date}>{sessionTime.format(item.first_captured_at_ms)}</Text>
         <Text style={styles.note}>마지막 촬영 {endTime.format(item.last_captured_at_ms)} · {item.board_id}</Text>
@@ -79,32 +81,26 @@ function SessionList({ source, connection, onOpen }: {
     </Text>}
     ListFooterComponent={<View style={styles.footer}>
       {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      {loading ? <ActivityIndicator color="#1d4f63" /> : (connection || source === 'phone') &&
-        <Pressable accessibilityRole="button" style={styles.button}
-          onPress={() => void load(error ? null : next)}>
-          <Text style={styles.buttonText}>{error ? '다시 시도' : next === null ? '새로 고침' : '지난 세션 더 보기'}</Text>
-        </Pressable>}
+      {loading ? <ActivityIndicator color={color.accent} /> : (connection || source === 'phone') &&
+        <ActionButton variant="secondary" label={error ? '다시 시도' : next === null ? '새로 고침' : '지난 세션 더 보기'}
+          onPress={() => void load(error ? null : next)} />}
     </View>} />;
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  tabs: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  tab: { flex: 1, minHeight: 44, borderRadius: 8, backgroundColor: '#f0f6f8', alignItems: 'center', justifyContent: 'center' },
-  tabActive: { backgroundColor: '#1d4f63' },
-  tabText: { color: '#183f50', fontSize: 14, fontWeight: '700' },
-  activeText: { color: '#fff' },
-  session: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 3, paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#bdccd4' },
-  pressed: { backgroundColor: '#f0f6f8' },
+  tabs: { flexDirection: 'row', gap: 2, marginBottom: 12, backgroundColor: color.tint, borderRadius: radius.control, padding: 2 },
+  tab: { flex: 1, minHeight: 44, borderRadius: radius.control - 2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  tabActive: { ...ui.floating, backgroundColor: color.surface, elevation: 1 },
+  tabText: { ...type.label, color: color.muted, textAlign: 'center' },
+  activeText: { color: color.text, fontWeight: '600' },
+  session: { ...ui.card, minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, marginBottom: 8 },
   info: { flex: 1, gap: 4 },
   counts: { alignItems: 'flex-end', gap: 4 },
-  date: { color: '#152938', fontSize: 16, fontWeight: '700' },
-  note: { color: '#425863', fontSize: 13, lineHeight: 18 },
-  count: { color: '#1d4f63', fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  empty: { color: '#425863', fontSize: 14, lineHeight: 21, paddingVertical: 20 },
+  date: { ...type.label, ...type.number },
+  note: type.note,
+  count: { ...type.label, ...type.number, color: color.accent },
+  empty: { ...type.body, ...ui.card, color: color.muted, padding: 16 },
   footer: { gap: 8, paddingVertical: 12 },
-  button: { minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, backgroundColor: '#f0f6f8' },
-  buttonText: { color: '#183f50', fontSize: 14, fontWeight: '700' },
-  error: { color: '#9b352e', fontSize: 14, lineHeight: 21 },
+  error: ui.error,
 });
