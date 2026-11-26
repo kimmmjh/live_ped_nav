@@ -29,7 +29,7 @@ export function MapSettings({ showMapDetails, onChangeMapDetails, onClose }: {
           <View style={styles.row}>
             <View style={styles.description}>
               <Text style={styles.label}>신호등·보행로 보기</Text>
-              <Text style={styles.note}>선택 경로와 경로 주변 신호등은 항상 표시됩니다.</Text>
+              <Text style={styles.note}>경로 주변 신호등은 항상 표시됩니다.</Text>
             </View>
             <Switch accessibilityLabel="일반 신호등과 보행로 표시" value={showMapDetails} onValueChange={onChangeMapDetails}
               trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />

@@ -21,6 +21,8 @@ export type BoardStatus = {
   phone_model?: PhoneModelStatus;
   test_records_supported?: boolean;
   test_sessions_supported?: boolean;
+  // Boards that keep the camera open for a live preview while no session runs.
+  standby_preview_supported?: boolean;
   test_mode?: boolean | null;
   frames: number;
   server_time_ms: number;
@@ -35,7 +37,10 @@ export type FieldTestRecord = {
   session_id: string;
   captured_at_ms: number;
   processing_ms?: number;
-  location: { timestamp_ms: number; latitude: number; longitude: number; accuracy_m: number } | null;
+  location: {
+    timestamp_ms: number; latitude: number; longitude: number; accuracy_m: number;
+    speed_mps?: number | null; heading_deg?: number | null;
+  } | null;
   decision_status: 'available' | 'model_unconfigured' | 'processing_error';
   decision: {
     verdict: 'passable' | 'blocked' | 'hold';

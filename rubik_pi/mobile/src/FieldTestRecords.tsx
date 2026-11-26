@@ -68,7 +68,7 @@ function SessionList({ source, connection, onOpen }: {
       style={({ pressed }) => [styles.session, pressed && ui.pressed]}>
       <View style={styles.info}>
         <Text style={styles.date}>{sessionTime.format(item.first_captured_at_ms)}</Text>
-        <Text style={styles.note}>마지막 촬영 {endTime.format(item.last_captured_at_ms)} · {item.board_id}</Text>
+        <Text style={styles.note}>~{endTime.format(item.last_captured_at_ms)} · {item.board_id}</Text>
       </View>
       <View style={styles.counts}>
         <Text style={styles.count}>{item.photo_count}장</Text>

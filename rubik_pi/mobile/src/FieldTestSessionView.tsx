@@ -1,25 +1,67 @@
-import { NaverMapMarkerOverlay, NaverMapPolylineOverlay, NaverMapView, type NaverMapViewRef } from '@mj-studio/react-native-naver-map';
+import {
+  NaverMapArrowheadPathOverlay, NaverMapMarkerOverlay, NaverMapPolylineOverlay, NaverMapView, type NaverMapViewRef,
+} from '@mj-studio/react-native-naver-map';
+import { useSQLiteContext } from 'expo-sqlite';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import {
   getFieldTestPhoto, getFieldTestSessionRecords, type BoardConnection, type FieldTestPhoto, type FieldTestRecord, type FieldTestSession,
 } from './fieldCapture';
 import { getSavedFieldTestPhoto, getSavedFieldTestSessionRecords, saveFieldTestPhoto } from './fieldTestStorage';
 import { ActionButton } from './ActionButton';
+import { modelDateText } from './phoneModel';
 import { StatusTag } from './StatusTag';
 import { color, radius, type, ui } from './uiTheme';
+import {
+  aggregateLinkUpdates, aheadOf, headingText, linkChange, linkCountsText, linkUpdateText, matchSessionWalkways, minLinkJudgments,
+  searchRadiusM, walkwayShortText, type LinkUpdate, type WalkwayMatch,
+} from './walkwayMatch';
 
 const verdicts = { passable: '원활', blocked: '불가', hold: '보류' };
 const outcomes = { passable: 'positive', blocked: 'danger', hold: 'warning' } as const;
+// Naver's built-in pin colors; the legend uses the matching theme colors.
+const pinSymbols = { passable: 'green', hold: 'yellow', blocked: 'red', none: 'gray' } as const;
+const legend = [
+  { label: '원활', color: color.success }, { label: '보류', color: color.warningBadge },
+  { label: '불가', color: color.error }, { label: '판정 없음', color: color.disabled },
+];
+const lineLegend = [
+  { label: '원활 갱신', color: color.success }, { label: '불가 갱신', color: color.error },
+  { label: '미반영', color: color.walkway },
+];
+// A location with several photos shows its most severe verdict.
+const severity = { passable: 0, none: 1, hold: 2, blocked: 3 };
+type PinVerdict = keyof typeof pinSymbols;
 const fullTime = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'medium' });
 const clock = new Intl.DateTimeFormat('ko-KR', { timeStyle: 'medium' });
 const emptyRecords: FieldTestRecord[] = [];
+const emptyMatches = new Map<string, WalkwayMatch>();
 type TimelineItem = { record: FieldTestRecord; number: number };
 type CapturePoint = {
   latitude: number;
   longitude: number;
   items: TimelineItem[];
 };
+type PhotoFilter = { title: string; items: TimelineItem[]; point?: CapturePoint };
+
+function lineColor(link: LinkUpdate | undefined) {
+  const change = link && linkChange(link);
+  return change === 'passable' ? color.success : change === 'blocked' ? color.error : color.walkway;
+}
+
+// Why a matched link leaves the map unchanged.
+function keepReason(link: LinkUpdate) {
+  if (link.total < minLinkJudgments) return `판정 ${link.total}회 (${minLinkJudgments}회 미만)`;
+  return link.majority === 'hold' ? '보류 과반 · 유지' : '과반 없음';
+}
+
+function pinVerdict(record: FieldTestRecord): PinVerdict {
+  return record.decision?.verdict ?? 'none';
+}
+
+function groupVerdict(items: TimelineItem[]): PinVerdict {
+  return items.map(item => pinVerdict(item.record)).reduce((worst, value) => severity[value] > severity[worst] ? value : worst);
+}
 
 function decisionText(record: FieldTestRecord) {
   return record.decision ? verdicts[record.decision.verdict]
@@ -37,10 +79,32 @@ function withScore(label: string, score: number | undefined) {
   return typeof score === 'number' && Number.isFinite(score) ? `${label} · 확률 ${(score * 100).toFixed(1)}%` : label;
 }
 
+function percent(score: number | undefined) {
+  return typeof score === 'number' && Number.isFinite(score) ? `${(score * 100).toFixed(1)}%` : null;
+}
+
+// Each stage's label and probability on one line, for the timeline rows.
+function scoreLine(record: FieldTestRecord) {
+  const decision = record.decision;
+  if (!decision) return null;
+  const parts = [`1차 ${decision.stage1 === 'assessable' ? '가능' : '보류'} ${percent(decision.stage1_score) ?? ''}`.trim()];
+  if (decision.stage2) parts.push(`2차 ${verdicts[decision.stage2]} ${percent(decision.stage2_score) ?? ''}`.trim());
+  return parts.join(' · ');
+}
+
+function walkwayFact(match: WalkwayMatch | undefined) {
+  if (!match || match.status === 'no_heading') return '진행 방향을 알 수 없어 매칭하지 않았습니다.';
+  if (match.status === 'none') return `오른쪽 ${searchRadiusM}m 안에 보도가 없습니다(횡단보도 제외).`;
+  return `${match.distanceM.toFixed(1)}m · 보행 링크 ${match.roadId}`;
+}
+
+// Board processing time per frame, also as the frame rate it allows.
 function processingText(record: FieldTestRecord) {
   const ms = record.processing_ms;
   if (ms === undefined || ms === null) return '측정 기록 없음';
-  return ms >= 1000 ? `${(ms / 1000).toFixed(2)}초` : `${ms.toFixed(1)}ms`;
+  if (ms <= 0) return `${ms.toFixed(1)}ms`;
+  const fps = 1000 / ms;
+  return `${ms.toFixed(1)}ms · ${fps.toFixed(fps < 10 ? 2 : 1)}fps`;
 }
 
 export function FieldTestSessionView({ session, connection, onBack }: {
@@ -49,13 +113,16 @@ export function FieldTestSessionView({ session, connection, onBack }: {
   const [records, setRecords] = useState<FieldTestRecord[] | null>(null);
   const [revision, setRevision] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [point, setPoint] = useState<CapturePoint | null>(null);
+  const [filter, setFilter] = useState<PhotoFilter | null>(null);
+  const [tab, setTab] = useState<'photos' | 'links'>('photos');
   const [selected, setSelected] = useState<TimelineItem | null>(null);
   const [savedCount, setSavedCount] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const transfer = useRef<AbortController | null>(null);
   const map = useRef<NaverMapViewRef>(null);
+  const db = useSQLiteContext();
+  const [matches, setMatches] = useState<Map<string, WalkwayMatch> | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,6 +137,26 @@ export function FieldTestSessionView({ session, connection, onBack }: {
   }, [connection, revision, session]);
 
   useEffect(() => () => transfer.current?.abort(), []);
+
+  useEffect(() => {
+    if (!records) return;
+    let active = true;
+    matchSessionWalkways(db, records).then(result => { if (active) setMatches(result); }).catch(error => {
+      console.error('[walkway-match]', error);
+      if (active) setMatches(emptyMatches);
+    });
+    return () => { active = false; };
+  }, [db, records]);
+
+  // Session result per matched link; updated links first, otherwise in capture order.
+  const links = useMemo(() => {
+    const list = records && matches ? aggregateLinkUpdates(records, matches) : [];
+    return [...list.filter(link => linkChange(link)), ...list.filter(link => !linkChange(link))];
+  }, [records, matches]);
+  const linkByRecord = useMemo(() => new Map(links.flatMap(link => link.recordIds.map(id => [id, link] as const))), [links]);
+  const changed = links.filter(link => linkChange(link));
+  const linkSummary = `링크 ${links.length}개 · 원활 갱신 ${changed.filter(link => link.majority === 'passable').length} · `
+    + `불가 갱신 ${changed.filter(link => link.majority === 'blocked').length} · 미반영 ${links.length - changed.length}`;
 
   const items = useMemo(() => (records ?? emptyRecords).map((record, index) => ({ record, number: index + 1 })), [records]);
   const { points, track, region } = useMemo(() => {
@@ -136,8 +223,29 @@ export function FieldTestSessionView({ session, connection, onBack }: {
 
   function openPoint(value: CapturePoint) {
     if (value.items.length === 1) setSelected(value.items[0]);
-    else setPoint(value);
+    else setFilter({ title: `이 위치의 사진 ${value.items.length}장`, items: value.items, point: value });
   }
+
+  function openLink(link: LinkUpdate) {
+    const ids = new Set(link.recordIds);
+    setFilter({ title: `링크 ${link.roadId}의 사진 ${ids.size}장`, items: items.filter(item => ids.has(item.record.id)) });
+    const lats = link.line.map(point => point.latitude);
+    const lons = link.line.map(point => point.longitude);
+    const pad = 0.0003;
+    map.current?.animateRegionTo({
+      latitude: Math.min(...lats) - pad, longitude: Math.min(...lons) - pad,
+      latitudeDelta: Math.max(...lats) - Math.min(...lats) + 2 * pad, longitudeDelta: Math.max(...lons) - Math.min(...lons) + 2 * pad,
+      duration: 250,
+    });
+  }
+
+  // Previous/next follow the list the photo was opened from (all photos, one location or one link).
+  const browsing = filter?.items ?? items;
+  const selectedIndex = selected ? browsing.findIndex(item => item.record.id === selected.record.id) : -1;
+  const step = (offset: number) => {
+    const next = browsing[selectedIndex + offset];
+    if (next) setSelected(next);
+  };
 
   const total = records?.length ?? session.photo_count;
   const hasCompletedCopy = total > 0 && savedCount === total;
@@ -155,6 +263,7 @@ export function FieldTestSessionView({ session, connection, onBack }: {
           onPress={() => void saveSession()} />}
       </View>
       {saveError && <Text style={styles.error} accessibilityRole="alert">{saveError} 다시 누르면 이어서 저장합니다.</Text>}
+      {links.length > 0 && <Text style={styles.note}>{linkSummary}</Text>}
       {!records && (loadError ? <View style={styles.message}>
         <Text style={styles.error} accessibilityRole="alert">{loadError}</Text>
         <ActionButton variant="secondary" label="다시 시도" onPress={() => { setLoadError(null); setRevision(revision + 1); }} />
@@ -163,42 +272,117 @@ export function FieldTestSessionView({ session, connection, onBack }: {
         {points.length > 0 ? <View style={styles.mapPanel}>
           <NaverMapView ref={map} style={styles.flex} initialRegion={region}
             isRotateGesturesEnabled={false} isTiltGesturesEnabled={false} isShowLocationButton={false} isShowZoomControls={false}>
-            {track.length > 1 && <NaverMapPolylineOverlay coords={track} width={4} color={color.route} />}
+            {links.map(link => <NaverMapPolylineOverlay key={`walk-${link.roadId}`} coords={link.line}
+              width={linkChange(link) ? 7 : 4} zIndex={linkChange(link) ? 2 : 1} color={lineColor(link)} />)}
+            {track.length > 1 && <NaverMapPolylineOverlay coords={track} width={3} color={color.route} />}
+            {items.map(({ record }) => {
+              const match = matches?.get(record.id);
+              return match?.status === 'matched' && record.location ? <NaverMapPolylineOverlay key={`link-${record.id}`}
+                coords={[record.location, match.snapped]} width={2} color={color.muted} /> : null;
+            })}
             {points.map(group => {
-              const multiple = group.items.length > 1;
-              const marker = multiple ? `${group.items.length}장` : undefined;
+              const verdict = groupVerdict(group.items);
+              const marker = group.items.length > 1 ? `${group.items.length}장` : undefined;
+              const focused = filter?.point === group;
               return <NaverMapMarkerOverlay key={group.items[0].record.id} latitude={group.latitude} longitude={group.longitude}
-                width={20} height={27} image={{ symbol: point === group ? 'red' : 'blue' }}
+                width={focused ? 28 : 20} height={focused ? 38 : 27} zIndex={focused ? 10 : severity[verdict]}
+                image={{ symbol: pinSymbols[verdict] }}
                 caption={marker ? { text: marker, textSize: 11 } : undefined}
                 isHideCollidedCaptions={true} onTap={() => openPoint(group)} />;
             })}
           </NaverMapView>
           <View style={styles.fitButton}><ActionButton variant="secondary" label="전체 위치"
             onPress={() => map.current?.animateRegionTo({ ...region, duration: 250 })} /></View>
+          <Legend />
         </View> : <Text style={styles.message}>이 세션에 지도에 표시할 GPS 기록이 없습니다.</Text>}
         <View style={styles.timelineHeader}>
-          <Text accessibilityRole="header" style={styles.timelineTitle}>{point ? `이 위치의 사진 ${point.items.length}장` : '촬영 순서'}</Text>
-          {point && <ActionButton variant="ghost" label="모든 사진" onPress={() => setPoint(null)} />}
+          {filter ? <Text accessibilityRole="header" style={styles.timelineTitle}>{filter.title}</Text>
+            : <View style={styles.tabs} accessibilityRole="tablist">
+              {(['photos', 'links'] as const).map(value => <Pressable key={value} accessibilityRole="tab"
+                accessibilityState={{ selected: tab === value }} onPress={() => setTab(value)}
+                style={({ pressed }) => [styles.tab, tab === value && styles.tabActive, pressed && ui.pressed]}>
+                <Text style={[styles.tabText, tab === value && styles.tabTextActive]}>
+                  {value === 'photos' ? '촬영 순서' : `링크 갱신 ${links.length}`}</Text>
+              </Pressable>)}
+            </View>}
+          {filter && <ActionButton variant="ghost" label="모든 사진" onPress={() => setFilter(null)} />}
         </View>
-        <FlatList style={styles.flex} data={point?.items ?? items} keyExtractor={item => item.record.id}
+        {!filter && tab === 'links' ? <FlatList style={styles.flex} data={links} keyExtractor={link => String(link.roadId)}
+          ListHeaderComponent={<Text style={styles.listNote}>
+            {minLinkJudgments}회 이상 판정된 링크만 50% 초과 판정으로 갱신합니다.</Text>}
+          ListEmptyComponent={<Text style={styles.note}>{matches ? '매칭된 보도 없음' : '보도 매칭 중'}</Text>}
+          renderItem={({ item: link }) => <Pressable accessibilityRole="button"
+            style={({ pressed }) => [styles.timelineRow, pressed && ui.pressed]} onPress={() => openLink(link)}>
+            <View style={[styles.swatch, { backgroundColor: lineColor(link) }]} />
+            <View style={styles.rowBody}>
+              <Text style={styles.value}>링크 {link.roadId}</Text>
+              <Text style={styles.score}>{linkCountsText(link)}</Text>
+              <Text style={styles.note}>사진 {link.recordIds.length}장{linkChange(link) ? '' : ` · ${keepReason(link)}`}</Text>
+            </View>
+            <View style={styles.outcome}><StatusTag label={linkChange(link) ? `${verdicts[linkChange(link)!]}로 갱신` : '반영 안 함'}
+              tone={linkChange(link) ? outcomes[linkChange(link)!] : undefined} /></View>
+          </Pressable>} />
+        : <FlatList style={styles.flex} data={filter?.items ?? items} keyExtractor={item => item.record.id}
           ListEmptyComponent={<Text style={styles.note}>촬영 기록이 없습니다.</Text>}
           renderItem={({ item }) => <Pressable accessibilityRole="button"
             style={({ pressed }) => [styles.timelineRow, pressed && ui.pressed]} onPress={() => setSelected(item)}>
             <Text style={styles.number}>{item.number}</Text>
             <View style={styles.rowBody}>
               <Text style={styles.value}>{clock.format(item.record.captured_at_ms)}</Text>
-              <Text style={styles.note}>{processingText(item.record)}{item.record.location ? '' : ' · 위치 없음'}</Text>
+              {item.record.decision && <Text style={styles.score}>{scoreLine(item.record)}</Text>}
+              <Text style={styles.note}>{[processingText(item.record),
+                item.record.location ? walkwayShortText(matches?.get(item.record.id)) : '위치 없음'].filter(Boolean).join(' · ')}</Text>
             </View>
             <View style={styles.outcome}><StatusTag label={decisionText(item.record)}
               tone={item.record.decision ? outcomes[item.record.decision.verdict] : undefined} /></View>
-          </Pressable>} />
+          </Pressable>} />}
       </>}
     </View>
-    {selected && <PhotoDetail item={selected} connection={connection} onBack={() => setSelected(null)} />}
+    {selected && <PhotoDetail key={selected.record.id} item={selected} connection={connection} match={matches?.get(selected.record.id)}
+      link={linkByRecord.get(selected.record.id)} matching={!matches} onBack={() => setSelected(null)}
+      position={selectedIndex >= 0 ? { index: selectedIndex, count: browsing.length } : null}
+      onPrevious={selectedIndex > 0 ? () => step(-1) : undefined}
+      onNext={selectedIndex >= 0 && selectedIndex < browsing.length - 1 ? () => step(1) : undefined} />}
   </View>;
 }
 
-function PhotoDetail({ item, connection, onBack }: { item: TimelineItem; connection: BoardConnection | null; onBack: () => void }) {
+function Legend() {
+  return <View style={styles.legend} accessible
+    accessibilityLabel="핀 색: 초록 원활, 노랑 보류, 빨강 불가, 회색 판정 없음. 보도 선: 초록 원활로 갱신, 빨강 불가로 갱신, 보라 반영 안 함">
+    {legend.map(entry => <View key={entry.label} style={styles.legendItem}>
+      <View style={[styles.legendDot, { backgroundColor: entry.color }]} /><Text style={styles.legendText}>{entry.label}</Text>
+    </View>)}
+    {lineLegend.map(entry => <View key={entry.label} style={styles.legendItem}>
+      <View style={[styles.legendLine, { backgroundColor: entry.color }]} /><Text style={styles.legendText}>{entry.label}</Text>
+    </View>)}
+  </View>;
+}
+
+function MatchMap({ record, match, link }: { record: FieldTestRecord; match: WalkwayMatch | undefined; link: LinkUpdate | undefined }) {
+  const fix = record.location;
+  if (!fix) return null;
+  const heading = match && match.status !== 'no_heading' ? match.heading : null;
+  return <View style={styles.matchMap}>
+    <NaverMapView style={styles.flex} initialRegion={{
+      latitude: fix.latitude - 0.00035, longitude: fix.longitude - 0.00045, latitudeDelta: 0.0007, longitudeDelta: 0.0009,
+    }} isRotateGesturesEnabled={false} isTiltGesturesEnabled={false} isShowLocationButton={false} isShowZoomControls={false}>
+      {match?.status === 'matched' && <>
+        <NaverMapPolylineOverlay coords={match.line} width={6} color={lineColor(link)} />
+        <NaverMapPolylineOverlay coords={[fix, match.snapped]} width={2} color={color.muted} />
+      </>}
+      {heading && <NaverMapArrowheadPathOverlay coords={[fix, aheadOf(fix, heading, 14)]} width={4} color={color.route}
+        headSizeRatio={2.5} />}
+      <NaverMapMarkerOverlay latitude={fix.latitude} longitude={fix.longitude} width={24} height={32}
+        image={{ symbol: pinSymbols[pinVerdict(record)] }} zIndex={10} />
+    </NaverMapView>
+  </View>;
+}
+
+function PhotoDetail({ item, connection, match, link, matching, onBack, position, onPrevious, onNext }: {
+  item: TimelineItem; connection: BoardConnection | null; match: WalkwayMatch | undefined; link: LinkUpdate | undefined;
+  matching: boolean; onBack: () => void; position: { index: number; count: number } | null;
+  onPrevious?: () => void; onNext?: () => void;
+}) {
   const { record, number } = item;
   const [photo, setPhoto] = useState<FieldTestPhoto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -227,6 +411,23 @@ function PhotoDetail({ item, connection, onBack }: { item: TimelineItem; connect
     return () => { mounted = false; };
   }, [connection, record.id, revision]);
 
+  // A horizontal swipe on the photo moves to the neighboring capture. Raw touch events are used because
+  // the surrounding vertical ScrollView keeps the responder for drags.
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  function swipeStart(event: GestureResponderEvent) {
+    touchStart.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
+  }
+  function swipeEnd(event: GestureResponderEvent) {
+    const start = touchStart.current;
+    touchStart.current = null;
+    if (!start) return;
+    const dx = event.nativeEvent.pageX - start.x;
+    const dy = event.nativeEvent.pageY - start.y;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 2) return;
+    if (dx < 0) onNext?.();
+    else onPrevious?.();
+  }
+
   async function save() {
     if (!photo || saving) return;
     setSaving(true);
@@ -243,10 +444,19 @@ function PhotoDetail({ item, connection, onBack }: { item: TimelineItem; connect
 
   return <ScrollView style={styles.flex} contentContainerStyle={styles.detail}>
     <View style={styles.header}><ActionButton variant="secondary" label="세션 지도로 돌아가기" onPress={onBack} /></View>
-    <Text style={styles.title} accessibilityRole="header">{number}번째 사진</Text>
-    {loading && <ActivityIndicator color={color.accent} />}
-    {photo && <Image accessibilityLabel={`${number}번째 보드 촬영 사진`} style={styles.photo} resizeMode="contain"
-      source={{ uri: `data:image/jpeg;base64,${photo.jpeg_base64}` }} onError={() => setError('사진을 표시할 수 없습니다.')} />}
+    <View style={styles.pager}>
+      <ActionButton variant="secondary" label="‹ 이전" accessibilityLabel="이전 사진" disabled={!onPrevious} onPress={() => onPrevious?.()} />
+      <View style={styles.pagerTitle}>
+        <Text style={styles.title} accessibilityRole="header">{number}번째 사진</Text>
+        {position && <Text style={styles.note}>{position.index + 1} / {position.count}</Text>}
+      </View>
+      <ActionButton variant="secondary" label="다음 ›" accessibilityLabel="다음 사진" disabled={!onNext} onPress={() => onNext?.()} />
+    </View>
+    <View onTouchStart={swipeStart} onTouchEnd={swipeEnd} onTouchCancel={() => { touchStart.current = null; }}>
+      {loading && <View style={[styles.photo, styles.photoLoading]}><ActivityIndicator color={color.surface} /></View>}
+      {photo && <Image accessibilityLabel={`${number}번째 보드 촬영 사진`} style={styles.photo} resizeMode="contain" fadeDuration={0}
+        source={{ uri: `data:image/jpeg;base64,${photo.jpeg_base64}` }} onError={() => setError('사진을 표시할 수 없습니다.')} />}
+    </View>
     <Fact label="촬영 시각" value={fullTime.format(record.captured_at_ms)} />
     <Fact label="최종 판정" value={decisionText(record)} />
     <Fact label="보드 처리 시간" value={processingText(record)} />
@@ -254,12 +464,19 @@ function PhotoDetail({ item, connection, onBack }: { item: TimelineItem; connect
       <Fact label="1차 판정" value={withScore(record.decision.stage1 === 'assessable' ? '평가 가능' : '보류', record.decision.stage1_score)} />
       {record.decision.stage2 && <Fact label="2차 판정" value={withScore(verdicts[record.decision.stage2], record.decision.stage2_score)} />}
       {record.decision.reason && <Fact label="보류 사유" value={holdReasons[record.decision.reason] ?? record.decision.reason} />}
-      <Fact label="모델 버전" value={record.decision.model_version} />
+      <Fact label="모델 버전" value={modelDateText(record.decision.model_version)} />
     </>}
     <Fact label="휴대폰 GPS" value={record.location
       ? `${record.location.latitude.toFixed(6)}, ${record.location.longitude.toFixed(6)} · 오차 반경 ${Math.round(record.location.accuracy_m)}m`
       : '촬영 시점에 유효한 위치 없음'} />
     {record.location && <Fact label="GPS 측정 시각" value={fullTime.format(record.location.timestamp_ms)} />}
+    {record.location && <>
+      <Fact label="진행 방향" value={matching ? '확인 중' : match && match.status !== 'no_heading' ? headingText(match.heading) : '알 수 없음'} />
+      <Fact label="오른쪽 가장 가까운 보도" value={matching ? '확인 중' : walkwayFact(match)} />
+      {link && <Fact label="이 링크의 세션 결과" value={`${linkUpdateText(link)}\n${linkCountsText(link)}`} />}
+      <MatchMap key={record.id} record={record} match={match} link={link} />
+      <Text style={styles.note}>파란 화살표: 진행 방향 · 회색 선: 보도까지 거리 · 보도 색: 세션 결과(초록 원활, 빨강 불가, 보라 미반영)</Text>
+    </>}
     {error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
     {error && !photo && connection && <ActionButton variant="secondary" label="사진 다시 불러오기" onPress={() => { setError(null); setLoading(true); setRevision(revision + 1); }} />}
     {photo && connection && <ActionButton label={saved ? '휴대폰에 저장됨' : saving ? '저장 중' : '이 사진만 저장'}
@@ -288,10 +505,28 @@ const styles = StyleSheet.create({
   number: { ...type.label, ...type.number, color: color.accent, backgroundColor: color.tint, borderRadius: radius.control,
     overflow: 'hidden', minWidth: 34, padding: 4, textAlign: 'center' },
   rowBody: { flex: 1 },
+  score: { ...type.note, ...type.number, color: color.text },
+  legend: { position: 'absolute', left: 8, right: 8, bottom: 8, flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 0,
+    paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.control, backgroundColor: '#ffffffe6' },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  legendDot: { width: 10, height: 10, borderRadius: 5 },
+  legendLine: { width: 14, height: 4, borderRadius: 2 },
+  tabs: { flex: 1, flexDirection: 'row', gap: 2, backgroundColor: color.tint, borderRadius: radius.control, padding: 2 },
+  tab: { flex: 1, minHeight: 40, borderRadius: radius.control - 2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  tabActive: { ...ui.floating, backgroundColor: color.surface, elevation: 1 },
+  tabText: { ...type.label, color: color.muted, textAlign: 'center' },
+  tabTextActive: { color: color.text },
+  listNote: { ...type.note, marginBottom: 6 },
+  swatch: { width: 6, alignSelf: 'stretch', borderRadius: 3 },
+  legendText: { ...type.note, color: color.text, fontSize: 11 },
+  matchMap: { ...ui.card, height: 220, overflow: 'hidden' },
   outcome: { maxWidth: '38%', flexShrink: 1 },
   message: { ...type.note, marginVertical: 12, gap: 8 },
   detail: { gap: 10, paddingBottom: 12 },
   photo: { width: '100%', aspectRatio: 16 / 9, backgroundColor: color.text, borderRadius: radius.card },
+  photoLoading: { alignItems: 'center', justifyContent: 'center' },
+  pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  pagerTitle: { flex: 1, alignItems: 'center' },
   fact: { ...ui.card, gap: 2, padding: 10 },
   error: ui.error,
 });

@@ -12,6 +12,12 @@ const modelParts = [
 ];
 export const modelBytes = modelParts.reduce((sum, item) => sum + item.size, 0);
 
+/** Shows a model version or bundle id by the update date it carries, e.g. "2026. 11. 25."; other names pass through. */
+export function modelDateText(version: string) {
+  const match = /(20\d{2})(\d{2})(\d{2})/.exec(version);
+  return match ? `${match[1]}. ${Number(match[2])}. ${Number(match[3])}.` : version;
+}
+
 export const modelErrors: Record<string, string> = {
   model_upload_interrupted: '모델 파일 전송이 끊겼습니다. 같은 네트워크에서 다시 시도해 주세요.',
   phone_model_busy: '보드에서 이미 모델을 전송하거나 준비 중입니다.',

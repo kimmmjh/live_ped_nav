@@ -4,7 +4,7 @@ import {
   boardConnection, getBoardStatus, loadBoardConnection, reconcileCaptureSession, saveBoardConnection,
   startFieldCapture, stopFieldCapture, type BoardConnection, type BoardStatus,
 } from './fieldCapture';
-import { modelBytes, modelErrors, phoneModelBundle, transferPhoneModel } from './phoneModel';
+import { modelBytes, modelDateText, modelErrors, phoneModelBundle, transferPhoneModel } from './phoneModel';
 import { ActionButton } from './ActionButton';
 import { CapturePreview } from './CapturePreview';
 import { color, radius, type, ui } from './uiTheme';
@@ -169,15 +169,17 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
   const pct = modelProgress === null ? null : Math.floor(modelProgress * 100 / modelBytes);
   const modelDescription = pct !== null ? `모델 파일 전송 ${pct}%`
     : phoneModel?.phase === 'receiving' ? '보드가 모델 파일을 받는 중'
-    : phoneModel?.phase === 'preparing' ? '보드에서 두 모델을 확인하고 있습니다. 몇 분 걸릴 수 있습니다.'
-    : phoneModel?.phase === 'ready' ? '이 보드에 모델을 설치했습니다.'
-    : !modelVersionMatches ? '보드와 앱에 설정된 모델 버전이 다릅니다.'
-    : phoneModel?.error ? modelErrors[phoneModel.error] ?? '보드 모델 설치를 다시 시도해 주세요.'
-    : '앱에 포함된 모델 파일을 보드에 설치합니다.';
+    : phoneModel?.phase === 'preparing' ? '보드에서 모델 준비 중 (몇 분 소요)'
+    : phoneModel?.phase === 'ready' ? `설치됨 · ${modelDateText(phoneModel.bundle_id)} 모델`
+    : !modelVersionMatches ? '보드와 앱의 모델 버전이 다릅니다.'
+    : phoneModel?.error ? modelErrors[phoneModel.error] ?? '모델 설치를 다시 시도해 주세요.'
+    : `앱 내장 ${modelDateText(phoneModelBundle)} 모델을 설치합니다.`;
 
   const canStop = Boolean(status?.session_id && status.state !== 'stopping');
   const canStart = Boolean(status && !status.session_id && !offline && !modelActive && !modelNeeded);
   const previewSession = status?.state === 'starting' || status?.state === 'running' ? status.session_id : null;
+  // While waiting, boards that support it stream the camera so the phone can aim it before capture.
+  const livePreview = Boolean(status?.standby_preview_supported && !status.session_id && !offline && !modelActive);
   const connectionLabel = offline ? status ? '보드 연결 끊김' : '보드 연결 실패'
     : status ? '보드 연결됨' : '보드 연결 확인 중';
   const connectionColor = offline ? color.textError : status ? color.textSuccess : color.muted;
@@ -220,13 +222,15 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
         <Text style={styles.note}>{status ? `${status.board_id} · ` : ''}{connection.url.replace('http://', '')}</Text>
         {connectionFailure && <>
           <Text style={styles.error}>{connectionFailure}</Text>
-          <Text style={styles.note}>{status ? '아래 수치는 마지막으로 받은 값입니다. ' : ''}보드 연결을 자동으로 다시 확인합니다.</Text>
+          <Text style={styles.note}>{status ? '아래는 마지막 수신 값 · ' : ''}자동으로 다시 연결합니다.</Text>
         </>}
       </View>
       {offline && changeAddressAction}
       {status?.session_id && captureAction}
       {previewSession && <CapturePreview key={previewSession} connection={connection}
         ready={status?.camera_ready === true} online={!offline} active={foreground && !busy} />}
+      {livePreview && <CapturePreview key="standby" live connection={connection}
+        ready online={!offline} active={foreground && !busy} />}
       {status && <View style={styles.summary}>
         <StatusRow label="카메라" value={status.camera_ready ? `${status.frames}장 처리` : '대기'} />
         <StatusRow label="휴대폰 위치" value={locationStatus(status)} />
@@ -253,7 +257,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
         <View style={styles.modeText}>
           <Text style={styles.label}>테스트 모드</Text>
           <Text style={styles.note}>{status && !status.test_records_supported
-            ? '보드의 현장 촬영 서비스를 업데이트해 주세요.' : '사진·시각·GPS·판정·처리 시간을 촬영 세션에 저장합니다.'}</Text>
+            ? '보드 서비스 업데이트가 필요합니다.' : '사진·GPS·판정을 세션에 저장합니다.'}</Text>
         </View>
         <Switch accessibilityLabel="테스트 모드" value={status?.session_id ? status.test_mode === true : testMode}
           trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface}

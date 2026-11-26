@@ -41,7 +41,7 @@ export function WalkingGuide({ route, crossings, responses, counts, onStop, onPo
       {speed !== null && speed >= 0.3 && <Text style={styles.note}>현재 속도로 약 {Math.ceil(distance / speed)}초 후 도착</Text>}
       <Text style={styles.note}>자동 매칭(미검증) · {crossingLabel(next, signal, now, counts[next.intersection?.id ?? ''])}</Text>
       {signal?.data && <>
-        {signal.data.mock && <Text style={styles.note}>모의 신호 · 실제 대기 예측은 하지 않습니다.</Text>}
+        {signal.data.mock && <Text style={styles.note}>모의 신호 · 대기 예측 없음</Text>}
         {direction && <Text style={slow ? styles.warning : styles.note} accessibilityLiveRegion="polite">
           {estimate ? `${names[direction]} 신호 기준 · 현재 속도로 이동하면 ${slow ? "1분 이상 대기 예상 · " : ""}약 ${Math.ceil(estimate.wait)}초` :
             '현재 정보로 도착 시 대기시간을 예측할 수 없습니다.'}
@@ -50,7 +50,7 @@ export function WalkingGuide({ route, crossings, responses, counts, onStop, onPo
       <ActionButton label="이 횡단보도 건너뛰기" variant="secondary" style={styles.skip}
         onPress={() => setPassed(ids => [...ids, next.key])} />
     </>}
-    {valid && onRoute && !next && <Text style={styles.note}>앞으로 남은 횡단보도 태그가 없습니다.</Text>}
+    {valid && onRoute && !next && <Text style={styles.note}>남은 횡단보도 없음</Text>}
   </View>;
 }
 const styles = StyleSheet.create({
