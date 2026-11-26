@@ -29,7 +29,7 @@ export function CrossingSignals({ crossings, responses, counts, now, onSelect }:
 }) {
   return <View style={styles.panel}>
     <Text style={styles.note}>경로 횡단보도 · 자동 매칭(미검증)</Text>
-    {!crossings.length ? <Text style={styles.note}>경로에 횡단보도 후보가 없습니다.</Text> :
+    {!crossings.length ? <Text style={styles.note}>경로에 횡단보도 후보가 없어요.</Text> :
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         {crossings.map((crossing, index) => <Pressable key={crossing.key} accessibilityRole="button"
           style={({ pressed }) => [styles.card, pressed && ui.pressed]}

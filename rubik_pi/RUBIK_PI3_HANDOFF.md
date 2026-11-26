@@ -188,6 +188,8 @@ python3 -c 'import cv2, numpy, PIL; print(cv2.__version__, numpy.__version__, PI
 
 ## 4. 코드·모델 설치와 QNN 검증
 
+> **설치 스크립트(2026-11-27):** 3~5절의 패키지·코드·런타임·서비스·연결 키 설치는 [`board_setup/install.sh`](board_setup/README.md) 한 번으로 대신할 수 있다. 설치 묶음을 보드로 복사해 `sudo ./install.sh --board-id rubik-02`를 실행하고, 출력된 주소와 연결 키를 앱에 입력하면 앱이 모델을 설치한다. 앱의 **보드 주소 변경 → 새 보드 설치 방법**에도 같은 안내가 있다. 아래 수동 절차는 스크립트가 실패할 때 원인을 찾는 데 쓴다.
+
 ### 보드 코드와 런타임 설치
 
 PC PowerShell에서 1절의 배포 폴더와 2절의 새 보드 SSH 주소를 사용한다. 새 창에서 시작했다면 `$handoff`와 `$board`를 다시 지정한다.

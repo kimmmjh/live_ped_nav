@@ -43,6 +43,11 @@ function distance(a: LatLng, b: LatLng) {
   return Math.hypot(x, y);
 }
 
+/** Ground distance in meters between two nearby points. */
+export function metersBetween(a: LatLng, b: LatLng) {
+  return distance(a, b);
+}
+
 function bearing(from: LatLng, to: LatLng) {
   const { x, y } = toLocal(from, to.latitude, to.longitude);
   return (Math.atan2(x, y) * 180 / Math.PI + 360) % 360;

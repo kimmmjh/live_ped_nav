@@ -23,6 +23,9 @@ export type BoardStatus = {
   test_sessions_supported?: boolean;
   // Boards that keep the camera open for a live preview while no session runs.
   standby_preview_supported?: boolean;
+  // Camera exposure modes the board accepts at session start, and the running session's mode.
+  camera_modes?: string[];
+  camera_mode?: string | null;
   test_mode?: boolean | null;
   frames: number;
   server_time_ms: number;
@@ -52,6 +55,15 @@ export type FieldTestRecord = {
     stage2_score?: number;
     reason?: 'unassessable' | 'stage1_low_confidence' | 'stage2_low_confidence';
   } | null;
+  // Camera exposure settings the board used for this frame (boards with exposure tuning).
+  camera?: {
+    mode?: 'auto' | 'vehicle';
+    brightness?: number;
+    backlight_compensation?: number;
+    exposure_ms?: number;
+    gain?: number;
+    lower_luma: number | null;
+  };
 };
 export type FieldTestPhoto = FieldTestRecord & { jpeg_base64: string };
 export type FieldTestSession = {
@@ -178,7 +190,9 @@ export async function getFieldTestSessionRecords(connection: BoardConnection, se
   do {
     if (signal.aborted) return [];
     const query = `through=${session.last_sequence}${after === null ? '' : `&after=${after}`}`;
-    const page: FieldTestSessionRecordPage = await request(connection, `test-sessions/${encodeURIComponent(session.session_id)}/records?${query}`);
+    // A page holds up to 128 records (about 70KB); allow slow mobile and Tailscale links like photo requests.
+    const page: FieldTestSessionRecordPage = await request(
+      connection, `test-sessions/${encodeURIComponent(session.session_id)}/records?${query}`, undefined, 15000);
     records.push(...page.records);
     after = page.next_after;
   } while (after !== null);
@@ -258,7 +272,9 @@ if (fieldCaptureSupported) {
   });
 }
 
-export async function startFieldCapture(connection: BoardConnection, testMode = false) {
+export type CameraMode = 'auto' | 'vehicle';
+
+export async function startFieldCapture(connection: BoardConnection, testMode = false, cameraMode: CameraMode = 'auto') {
   if (testMode && !(await getBoardStatus(connection)).test_records_supported) {
     throw new Error('테스트 모드를 지원하는 보드 서비스로 업데이트해 주세요.');
   }
@@ -275,6 +291,8 @@ export async function startFieldCapture(connection: BoardConnection, testMode = 
     : null;
   const { session_id } = await request<{ session_id: string }>(connection, 'session/start', {
     test_mode: testMode,
+    // Older boards reject unknown modes only when asked for one, so send it only for vehicle mode.
+    ...(cameraMode === 'vehicle' ? { camera_mode: cameraMode } : {}),
     initial_location: initialFix ? fixPayload(initialFix) : null,
   });
   if (!/^[a-f0-9]{32}$/.test(session_id)) throw new Error('보드가 촬영 세션을 만들지 못했습니다.');
@@ -289,7 +307,7 @@ export async function startFieldCapture(connection: BoardConnection, testMode = 
       showsBackgroundLocationIndicator: true,
       foregroundService: Platform.OS === 'android' ? {
         notificationTitle: '현장 촬영 중',
-        notificationBody: 'RUBIK Pi에 현재 위치를 보내고 있습니다.',
+        notificationBody: 'RUBIK Pi에 현재 위치를 보내고 있어요.',
         killServiceOnDestroy: true,
       } : undefined,
     });

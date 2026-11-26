@@ -103,9 +103,9 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
       <Text style={styles.note}>itstId: {intersection.id}</Text>
       {snapshot?.data.mock && <Text style={styles.warning}>테스트용 합성 신호 · 실제 신호가 아닙니다</Text>}
       <ScrollView style={styles.signals}>
-        {!foreground ? <Text style={type.body}>앱으로 돌아오면 다시 조회합니다.</Text> : error ? <Text style={ui.error}>{error}</Text> : !snapshot ?
+        {!foreground ? <Text style={type.body}>앱으로 돌아오면 다시 조회해요.</Text> : error ? <Text style={ui.error}>{error}</Text> : !snapshot ?
           <Text style={type.body}>실시간 신호 조회 중…</Text> : snapshot.data.signals.length === 0 ?
-            Object.keys(evidence).length === 0 ? <Text style={type.body}>현재 보행 신호 정보가 없습니다. 다시 조회 중입니다.</Text> : null : null}
+            Object.keys(evidence).length === 0 ? <Text style={type.body}>현재 보행 신호 정보가 없어요. 다시 조회 중입니다.</Text> : null : null}
         {foreground && !error && snapshot &&
             [...snapshot.data.signals, ...Object.keys(evidence)
               .filter(direction => !snapshot.data.signals.some(s => s.direction === direction))

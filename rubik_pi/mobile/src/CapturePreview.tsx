@@ -57,7 +57,7 @@ export function CapturePreview({ connection, ready, online, active, live = false
   }, [connection, ready, online, active, live]);
 
   const message = !online
-    ? photo ? '연결 끊김 · 마지막 사진 표시 중' : '보드에 다시 연결되면 표시됩니다.'
+    ? photo ? '연결 끊김 · 마지막 사진 표시 중' : '보드에 다시 연결되면 보여 드려요.'
     : failed
       ? photo ? '갱신 실패 · 다시 불러오는 중' : '사진 수신 실패 · 다시 불러오는 중'
       : photo ? null : live ? '카메라 켜는 중' : '첫 사진 대기 중';

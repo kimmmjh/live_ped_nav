@@ -82,7 +82,7 @@ export function PlaceSearch({ origin, destination, originPending, initialTarget,
       if (!response.ok) { setMessage(data.error || "검색에 실패했습니다."); return; }
       if (!Array.isArray(data.places)) throw new Error("Invalid places");
       setResults(data.places);
-      if (!data.places.length) setMessage("검색 결과가 없습니다. 지역명과 함께 검색해 보세요.");
+      if (!data.places.length) setMessage("검색 결과가 없어요. 지역명과 함께 검색해 보세요.");
     } catch {
       if (current === generation.current) setMessage("검색 서버에 연결하지 못했습니다. 다시 검색하세요.");
     } finally {
