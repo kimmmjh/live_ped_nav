@@ -1,5 +1,4 @@
 export const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.trim().replace(/\/$/, '');
-const readKey = process.env.EXPO_PUBLIC_SIGNAL_READ_KEY;
 
 type ApiJson = any;
 
@@ -8,13 +7,7 @@ type ApiJson = any;
 export function fetchSignalApi(path: string, options: RequestInit = {}) {
   if (!baseUrl) throw new Error('서버 주소가 설정되지 않았습니다.');
   const controller = new AbortController();
-  let requestOptions = { ...options, signal: controller.signal };
-  // Local development needs no auth: preserve the original plain fetch options.
-  if (readKey && baseUrl.startsWith('https://')) {
-    const headers = new Headers(options.headers);
-    headers.set('Authorization', `Bearer ${readKey}`);
-    requestOptions = { ...requestOptions, headers };
-  }
+  const requestOptions = { ...options, signal: controller.signal };
   return new Promise<{ok:boolean;status:number;json:()=>Promise<ApiJson>}>((resolve,reject)=>{
     let settled=false;
     const finish=(error?:Error,result?:{ok:boolean;status:number;json:()=>Promise<ApiJson>})=>{

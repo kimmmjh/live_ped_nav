@@ -44,7 +44,7 @@ const initialRegion = {
 export default function App() {
   return (
     <SQLiteProvider
-      databaseName="walk_network_seoul_facilities_20261127.db"
+      databaseName="walk_network_seoul_v2.db"
       assetSource={{ assetId: require("./assets/walk_network_seoul_v2.db") }}
     >
       <WalkMap />
@@ -109,7 +109,7 @@ function WalkMap() {
   }, [guideKey, guiding]);
   const traveled = useMemo(() => guiding && route ? completedRoute(route.coordinates,position?.key===guideKey?position.along:null)
     .map(([longitude,latitude])=>({latitude,longitude})) : [],[guiding,route,position,guideKey]);
-  const rawCrossings = useMemo(() => routeCrossings(route, allIntersections).filter(c => c.hasSignal === true || (c.hasSignal === undefined && c.intersection)), [route]);
+  const rawCrossings = useMemo(() => routeCrossings(route, allIntersections).filter(c => c.hasSignal === true), [route]);
   const choiceResult=useCrossingChoices(route);
   const collectionCrossings=useMemo(()=>[...rawCrossings,...(choiceResult?.choices??[]).flatMap(choice=>choiceCrossings(choice,allIntersections).flat().map(c=>({...c,along:choice.start_m+c.along,endAlong:choice.end_m})))],[rawCrossings,choiceResult]);
   const {responses:crossingResponses,updatePollingIds}=useRouteCrossingSignals(collectionCrossings,guideKey,endedCycleSession!==guideKey);
@@ -124,7 +124,7 @@ function WalkMap() {
   },[collectionCrossings,crossingResponses,crossingCounts,signalCycles,guiding,position,guideKey,updatePollingIds]);
   const crossings = useMemo(() => groupSignalCrossings(rawCrossings, crossingResponses, crossingCounts),
     [rawCrossings, crossingResponses, crossingCounts]);
-  const signalMarkers = useMemo(() => uniqueSignalMarkers(crossings.filter(c => c.hasSignal === true), crossingResponses, crossingCounts),
+  const signalMarkers = useMemo(() => uniqueSignalMarkers(crossings, crossingResponses, crossingCounts),
     [crossings, crossingResponses, crossingCounts]);
   const profileSignalPositions = useMemo(() => (routes ?? []).map((candidate, index) => {
     const markers = index === routeIndex ? signalMarkers : uniqueSignalMarkers(

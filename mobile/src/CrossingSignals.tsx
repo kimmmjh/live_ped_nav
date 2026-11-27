@@ -1,9 +1,9 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crossingMatch, crossingSideNames, type RouteCrossing } from './routeCrossings';
+import { crossingMatch, directionNames, type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { cycleSignal, type SignalCycle } from './signalCycles';
-import { isInvalidSignalData, unknownReason } from './signalTiming';
+import { isInvalidSignalData } from './signalTiming';
 
 export function crossingLabel(crossing: RouteCrossing, response: CrossingResponse | undefined, now: number, count?: number) {
   if (!crossing.intersection) return '신호 연결 미확인';
@@ -13,16 +13,14 @@ export function crossingLabel(crossing: RouteCrossing, response: CrossingRespons
   const match = crossingMatch(crossing, data, count);
   const direction = match.direction;
   const signal = data.signals.find(s => s.direction === direction);
-  if (!signal) return match.expected ? '해당 방위 보행 신호 미제공' : '방위 매칭 미확인';
-  if (isInvalidSignalData(signal, data)) return '신호 데이터 오류';
+  if (!signal) return '방위 매칭 미확인';
+  if (isInvalidSignalData(signal, data)) return 'invalid data';
   const elapsed = Math.max(0, (now - response.at) / 1000);
   const remaining = signal.remaining_seconds === null ? null : signal.remaining_seconds - elapsed;
   const fresh = data.fresh && (remaining !== null ? remaining > 0 :
     data.data_age_seconds !== null && data.data_age_seconds + elapsed <= data.max_age_seconds);
-  if (!fresh || !['green', 'red'].includes(signal.status)) return unknownReason(signal, data, elapsed);
-  const source = data.mock ? '모의 · ' : crossing.hasSignal === undefined ? '연결 후보 · ' : '';
-  const duration = remaining === null ? ' · 잔여시간 미제공' : ` ${Math.ceil(remaining)}초`;
-  return `${source}${crossingSideNames[signal.direction]}측 횡단보도 · ${signal.status === 'green' ? '녹색' : '적색'}${duration}`;
+  if (!fresh || !['green', 'red'].includes(signal.status)) return '확인 불가';
+  return `${data.mock ? '모의 · ' : ''}${directionNames[direction!]} · ${signal.status === 'green' ? '녹색' : '적색'}${remaining !== null ? ` ${Math.ceil(remaining)}초` : ''}`;
 }
 
 export function CrossingSignals({ crossings, responses, counts, cycles, testModeEnabled, now, onSelect }: {
@@ -39,7 +37,7 @@ export function CrossingSignals({ crossings, responses, counts, cycles, testMode
           const response=id?responses[id]:undefined;
           const direction=crossingMatch(crossing,response?.data,id?counts[id]:undefined).direction;
           const predicted=id&&direction?cycleSignal(cycles[`${id}:${direction}`],now):null;
-          const label=predicted?`${crossingSideNames[direction!]??direction} · ${predicted.status==='green'?'녹색':'적색'} ${Math.ceil(predicted.remaining)}초`
+          const label=predicted?`${directionNames[direction!]??direction} · ${predicted.status==='green'?'녹색':'적색'} ${Math.ceil(predicted.remaining)}초`
             :crossingLabel(crossing,response,now,id?counts[id]:undefined);
           return <Pressable key={crossing.key} style={styles.card} accessibilityRole="button"
             onPress={() => onSelect(crossing)}>

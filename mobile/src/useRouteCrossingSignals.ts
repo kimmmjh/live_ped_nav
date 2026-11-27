@@ -47,10 +47,8 @@ export function useRouteCrossingSignals(crossings: RouteCrossing[], session:stri
         if (!response.ok) {
           if (Number.isFinite(Number(data.retry_after)) && Number(data.retry_after) > 0) {
             delay = Number(data.retry_after) * 1000;
-            if (response.status === 429) {
-              globalDelay = Math.max(globalDelay, delay);
-              blockedUntil=Date.now()+globalDelay;
-            }
+            globalDelay = Math.max(globalDelay, delay);
+            blockedUntil=Date.now()+globalDelay;
           }
           throw new Error(data.error || '신호 조회 실패');
         }

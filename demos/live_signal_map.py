@@ -21,18 +21,12 @@ ROOT = Path(__file__).resolve().parents[1]
 MAP_URL = 'https://t-data.seoul.go.kr/apig/apiman-gateway/tapi/v2xCrossroadMapInformation/1.0'
 MAX_SIGNAL_SECONDS = 600  # Application sanity limit, not a published T-Data maximum.
 STATES = {'protected-Movement-Allowed': 'green', 'stop-And-Remain': 'red'}
-# Observed in the Seoul pedestrian feed. Its local display meaning is still unverified.
-UNMAPPED_PEDESTRIAN_STATE = 'permissive-Movement-Allowed'
 
 
 class DataError(Exception):
     def __init__(self, message, retry_after=0):
         super().__init__(message)
         self.retry_after = retry_after
-
-
-class MissingIntersectionData(DataError):
-    pass
 
 
 def finite(value):
@@ -60,14 +54,10 @@ def signal_snapshot(row, now, max_age):
     signals = []
     for direction in DIRECTIONS:
         raw_state = row.get(f'{direction}PdsgStatNm')
-        if raw_state is not None and not isinstance(raw_state, str):
-            raw_state = 'unsupported'
-        raw_duration = row.get(f'{direction}PdsgRmdrCs')
-        if raw_state in (None, '') and raw_duration in (None, ''):
+        raw_remaining = finite(row.get(f'{direction}PdsgRmdrCs'))
+        if raw_state is None and raw_remaining is None:
             continue
-        raw_remaining = finite(raw_duration)
-        invalid_time = raw_duration not in (None, '') and (
-            raw_remaining is None or not 0 <= raw_remaining <= MAX_SIGNAL_SECONDS * 10)
+        invalid_time = raw_remaining is not None and (raw_remaining < 0 or raw_remaining > MAX_SIGNAL_SECONDS * 10)
         remaining = max(0, raw_remaining / 10 - age) if fresh and raw_remaining is not None and raw_remaining >= 0 else None
         known = raw_state in STATES
         status = STATES[raw_state] if not invalid_time and fresh and known and (remaining is None or remaining > 0) else 'unknown'
@@ -164,7 +154,7 @@ class Client:
             raise DataError('T-Data에서 JSON이 아닌 응답을 반환했습니다.') from None
         rows = [r for r in normalize_data(payload) if isinstance(r, dict) and str(r.get('itstId')) == intersection]
         if not rows:
-            raise MissingIntersectionData(f'교차로 {intersection}의 응답이 없습니다.')
+            raise DataError(f'교차로 {intersection}의 응답이 없습니다. API 권한과 ID를 확인하세요.')
         # Ignore other intersections even if the API ignores its filter.
         row = max(rows, key=lambda r: finite(r.get('trsmUtcTime')) or 0)
         if url == MAP_URL:

@@ -5,11 +5,6 @@ import { meters, projectProgress, type Coord } from './walkingGuidance';
 
 export const directionNames: Record<string, string> = { nt: '북', ne: '북동', et: '동', se: '남동', st: '남', sw: '남서', wt: '서', nw: '북서' };
 const directions = Object.keys(directionNames);
-// T-Data's eight approach sectors and the crossing to each incoming driver's right.
-const sectorBoundaries = [27.5, 62.5, 117.5, 152.5, 207.5, 242.5, 297.5, 332.5];
-export const crossingSideNames = Object.fromEntries(
-  directions.map((direction, index) => [direction, directionNames[directions[(index + 6) % 8]]]),
-);
 // Facility points must lie on the selected route, allowing a small coordinate tolerance.
 export const facilityPassToleranceMeters = 5;
 export type RouteCrossing = {
@@ -36,10 +31,7 @@ export function clockwiseBearing(line: Coord[], center: Coord): number | undefin
 
 export function clockwiseDirection(line: Coord[], center: Coord): string | undefined {
   const bearing = clockwiseBearing(line, center);
-  if (bearing === undefined) return;
-  if (sectorBoundaries.some(boundary => Math.abs(bearing - boundary) < 2)) return;
-  const sector = sectorBoundaries.findIndex(boundary => bearing < boundary);
-  return directions[Math.max(0, sector)];
+  return bearing === undefined ? undefined : directions[Math.round(bearing / 45) % 8];
 }
 
 // Use the path tangent within 3m on each side of the facility projection, not the entire road link.
@@ -92,7 +84,7 @@ export function routeCrossings(route: WalkingRoute | undefined, catalog: Interse
       projectProgress([p.longitude, p.latitude], line).gap <= facilityPassToleranceMeters
     ).sort((x, y) => meters(center, [x.longitude, x.latitude]) - meters(center, [y.longitude, y.latitude]))[0];
     const intersection = matchIntersection(center, catalog, facility?.intersection_name);
-    return { crossingLengthMeters: line.slice(1).reduce((sum,p,i)=>sum+meters(line[i],p),0), key: `crossing-${index}`, coordinates: line, center, hasSignal: facility && facility.has_signal === 1,
+    return { crossingLengthMeters: line.slice(1).reduce((sum,p,i)=>sum+meters(line[i],p),0), key: `crossing-${index}`, coordinates: line, center, hasSignal: facility?.has_signal === 1,
       signalFacilityCount: facility?.signal_facility_count,
       along: projectProgress(a, route.coordinates).along, endAlong: projectProgress(b, route.coordinates).along, intersection,
       direction: intersection ? clockwiseDirection(line, [intersection.longitude, intersection.latitude]) : undefined };
@@ -130,19 +122,30 @@ export function routeCrossings(route: WalkingRoute | undefined, catalog: Interse
 }
 
 export function crossingMatch(crossing: RouteCrossing, snapshot?: Snapshot, nearbyLinkCount?: number) {
-  const expected = crossing.intersection ? clockwiseDirection(crossing.coordinates,
+  const bearing = crossing.intersection ? clockwiseBearing(crossing.coordinates,
     [crossing.intersection.longitude, crossing.intersection.latitude]) : undefined;
-  const details = { expected, returned: snapshot?.signals.map(s => s.direction) ?? [],
+  const expected = bearing === undefined ? undefined : directions[Math.round(bearing / 45) % 8];
+  const signals = snapshot?.signals.filter(s => directionNames[s.direction] && s.raw_state != null && s.raw_state !== '') ?? [];
+  const available = [...new Set(signals.map(s => s.direction))];
+  const differences = bearing === undefined ? [] : available.map(direction => {
+    const angle = directions.indexOf(direction) * 45;
+    const delta = Math.abs(angle - bearing);
+    return { direction, angle, difference: Math.min(delta, 360 - delta) };
+  }).sort((a, b) => a.difference - b.difference);
+  // Equal-angle ties stay unresolved; use a tiny tolerance for coordinate rounding.
+  const candidates = differences.filter(item => item.difference - differences[0].difference < 0.001).map(item => item.direction);
+  const details = { bearing, expected, available, differences, candidates,
+    returned: snapshot?.signals.map(s => s.direction) ?? [],
     facilityCount: crossing.signalFacilityCount ?? (crossing.source !== 'facility_candidate' ? nearbyLinkCount : undefined) };
   const result = (reason: string, direction?: string) => ({ ...details, reason, direction });
   if (!crossing.intersection) return result('교차로 연결 미확인');
-  if (!expected) return result('시계방향 방위각 계산 불가');
   if (!snapshot) return result('API 응답 대기', expected);
-  const signal = snapshot.signals.find(s => s.direction === expected);
-  if (!signal || signal.raw_state === null || signal.raw_state === '') {
-    return result('해당 방위 보행 신호 미제공');
-  }
-  return result('기하 방위 일치', expected);
+  // A single populated API direction needs no geometric disambiguation.
+  if (available.length === 1) return result('단일 API 방위 연결', available[0]);
+  if (bearing === undefined) return result('시계방향 방위각 계산 불가');
+  if (!available.length) return result('신호값 있는 API 방위 없음');
+  if (candidates.length > 1) return result(`최소 각도 차이 동일 (${candidates.length}개)`);
+  return result('방위각 차이 최소', candidates[0]);
 }
 
 export function crossingDirection(crossing: RouteCrossing, snapshot?: Snapshot, nearbyLinkCount?: number) {
@@ -150,7 +153,7 @@ export function crossingDirection(crossing: RouteCrossing, snapshot?: Snapshot, 
 }
 
 // Group repeated representations of one signal along a single nearby route passage.
-// Keep separate geometry sectors separate even when the API returns just one signal.
+// Use the resolved API direction when available: adjacent geometry sectors can map to it.
 export function groupSignalCrossings(crossings: RouteCrossing[], responses: Record<string, { data?: Snapshot }> = {}, counts: Record<string, number> = {}): RouteCrossing[] {
   const groups: { direction?: string; items: RouteCrossing[] }[] = [];
   for (const crossing of [...crossings].sort((a, b) => a.along - b.along)) {
