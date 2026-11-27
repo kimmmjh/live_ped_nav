@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { RouteSlopeProfile } from './RouteSlopeProfile';
 import type { WalkingRoute } from './useWalkingRoute';
 import { color, radius, type, ui } from './uiTheme';
 
@@ -18,7 +19,7 @@ export function RouteCards({ routes, selectedIndex, onSelect }: {
     if (index !== selectedIndex) onSelect(index);
   };
   return <View style={{ marginHorizontal: -12 }}>
-    <ScrollView key={width} ref={scroll} style={{ height: 144, flexGrow: 0 }} horizontal showsHorizontalScrollIndicator={false}
+    <ScrollView key={width} ref={scroll} style={{ height: 172, flexGrow: 0 }} horizontal showsHorizontalScrollIndicator={false}
       snapToInterval={stride} snapToAlignment="start" decelerationRate="fast" disableIntervalMomentum
       contentContainerStyle={{ paddingHorizontal: sideInset, paddingVertical: 4 }}
       contentOffset={{ x: selectedIndex * stride, y: 0 }}
@@ -35,6 +36,7 @@ export function RouteCards({ routes, selectedIndex, onSelect }: {
         <View style={styles.header}><Text style={styles.label}>경로 {index + 1}</Text>
           <Text style={[styles.badge, selectedIndex === index && styles.activeBadge]}>{index === 0 ? '최단 거리' : '대안 경로'}</Text></View>
         <Text style={styles.distance}>{route.distance_m >= 1000 ? `${(route.distance_m / 1000).toFixed(2)} km` : `${Math.round(route.distance_m)} m`}</Text>
+        <RouteSlopeProfile elevation={route.elevation} />
       </Pressable>)}
     </ScrollView>
     {routes.length > 1 && <View style={styles.dots} accessibilityLabel={`${routes.length}개 중 경로 ${selectedIndex + 1} 선택됨`}>

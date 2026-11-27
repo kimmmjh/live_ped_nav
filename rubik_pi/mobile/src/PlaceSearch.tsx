@@ -1,3 +1,4 @@
+import { baseUrl, fetchSignalApi } from './signalApi';
 import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 import { BackHandler, InputAccessoryView, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -9,7 +10,6 @@ import { color, radius, type, ui } from "./uiTheme";
 
 export type Place = { name: string; address: string; latitude: number; longitude: number };
 export type Endpoint = "origin" | "destination";
-const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
 export const endpointName = { origin: "출발지", destination: "도착지" } as const;
 
 // Expanded route planner opened from the "길 찾기" bar. Each endpoint row opens place search,
@@ -76,7 +76,7 @@ export function PlaceSearch({ origin, destination, originPending, initialTarget,
     const timeout = setTimeout(() => controller.abort(), 15000);
     setLoading(true); setMessage(""); Keyboard.dismiss();
     try {
-      const response = await fetch(`${baseUrl}/places/search?q=${encodeURIComponent(text)}`, { signal: controller.signal });
+      const response = await fetchSignalApi(`/places/search?q=${encodeURIComponent(text)}`, { signal: controller.signal });
       const data = await response.json();
       if (current !== generation.current) return;
       if (!response.ok) { setMessage(data.error || "검색에 실패했습니다."); return; }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, BackHandler, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, BackHandler, Keyboard, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { NaverMapView, NaverMapPolylineOverlay, NaverMapMarkerOverlay, type NaverMapViewRef } from "@mj-studio/react-native-naver-map";
 import { naverRegionToCenter } from "./src/mapRegion";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
@@ -9,6 +9,7 @@ import { emptyWalkLayer, loadWalkLayer } from "./src/walkNetwork";
 import { visibleIntersections, allIntersections, type Intersection } from "./src/intersections";
 import { SignalPanel } from "./src/SignalPanel";
 import { MapSettings } from "./src/MapSettings";
+import { hasBundledInvite, inviteCode, redeemBundledInvite, redeemInvite } from "./src/signalApi";
 
 import { currentLocationPlace } from "./src/currentLocation";
 
@@ -47,7 +48,48 @@ const initialRegion = {
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts(fonts);
+  const [registering, setRegistering] = useState(hasBundledInvite);
+  useEffect(() => {
+    let mounted = true;
+    let registration = Promise.resolve();
+
+    const register = (code?: string) => {
+      const automatic = code === undefined;
+      if (!mounted || (automatic && !hasBundledInvite)) return Promise.resolve();
+      registration = registration.then(async () => {
+        if (!mounted) return;
+        if (automatic) setRegistering(true);
+        try {
+          if (code) {
+            await redeemInvite(code);
+            if (mounted) Alert.alert('접속 등록 완료', '이 기기에서 서버를 사용할 수 있습니다.');
+          } else {
+            await redeemBundledInvite();
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : '서버에 연결하지 못했습니다.';
+          if (mounted) Alert.alert('접속 등록 실패', message, automatic ? [
+            { text: '닫기', style: 'cancel' },
+            { text: '다시 시도', onPress: () => { void register(); } },
+          ] : undefined);
+        } finally {
+          if (mounted) setRegistering(false);
+        }
+      });
+      return registration;
+    };
+    const listener = Linking.addEventListener('url', event => {
+      const code = inviteCode(event.url);
+      if (code) void register(code);
+    });
+    void Linking.getInitialURL().catch(() => null).then(url => register(url ? inviteCode(url) : undefined));
+    return () => {
+      mounted = false;
+      listener.remove();
+    };
+  }, []);
   if (!fontsLoaded && !fontError) return null;
+  if (registering) return <ActivityIndicator style={{ flex: 1 }} color={color.accent} accessibilityLabel="서버 접속 등록 중" />;
 
   return (
     <SQLiteProvider

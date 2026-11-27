@@ -1,5 +1,6 @@
 // node scripts/test_walkway_match.mjs  (run from rubik_pi/mobile)
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import ts from '../node_modules/typescript/lib/typescript.js';
 

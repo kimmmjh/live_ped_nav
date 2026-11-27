@@ -1,9 +1,9 @@
+import { baseUrl, fetchSignalApi } from './signalApi';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 import { nextPollMs, type Snapshot } from './signalTiming';
 import type { RouteCrossing } from './routeCrossings';
 export type CrossingResponse = { data?: Snapshot; at: number; error?: string };
-const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, '');
 
 // One serial queue, one response per intersection shared by all of its crossings.
 export function useRouteCrossingSignals(crossings: RouteCrossing[]) {
@@ -34,7 +34,7 @@ export function useRouteCrossingSignals(crossings: RouteCrossing[]) {
       const timeout = setTimeout(() => controller.abort(), 25000);
       try {
         if (!baseUrl) throw new Error('신호 서버 주소를 설정해 주세요.');
-        const response = await fetch(`${baseUrl}/signals/${encodeURIComponent(id)}`, { signal: controller.signal });
+        const response = await fetchSignalApi(`/signals/${encodeURIComponent(id)}`, { signal: controller.signal });
         const data = await response.json();
         if (!response.ok) {
           if (Number.isFinite(Number(data.retry_after)) && Number(data.retry_after) > 0) {

@@ -3,9 +3,8 @@
 #   powershell -ExecutionPolicy Bypass -File rubik_pi\server\run_server.ps1          # real APIs
 #   powershell -ExecutionPolicy Bypass -File rubik_pi\server\run_server.ps1 --mock   # no API calls
 #
-# The server listens on 127.0.0.1:8000. Tailscale Serve on this PC forwards
-# tailnet port 8000 to it (tailnet only), so phones on the same tailnet reach
-# http://<this PC's Tailscale IP>:8000. Keys are read from live_ped_nav/.env.
+# The local server defaults to 127.0.0.1:8000 and reads keys from live_ped_nav/.env.
+# See README.md for the separate VM deployment and its Tailscale endpoints.
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 Set-Location $root

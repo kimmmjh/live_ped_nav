@@ -1,6 +1,6 @@
+import { baseUrl, fetchSignalApi } from './signalApi';
 import { useEffect, useRef, useState } from 'react';
 import { isInvalidSignalData, type Snapshot } from './signalTiming';
-const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, '');
 export function useApproachSignal(id: string | undefined, enabled: boolean, direction: string | undefined) {
   const [result, setResult] = useState<{ id: string; data?: Snapshot; at: number; error?: string } | null>(null);
   const nextAllowed = useRef(0);
@@ -18,7 +18,7 @@ export function useApproachSignal(id: string | undefined, enabled: boolean, dire
       nextAllowed.current = at + 5000;
       try {
         if (!baseUrl) throw new Error('신호 서버 주소를 설정해 주세요.');
-        const response = await fetch(`${baseUrl}/signals/${encodeURIComponent(id!)}`, { signal: controller.signal });
+        const response = await fetchSignalApi(`/signals/${encodeURIComponent(id!)}`, { signal: controller.signal });
         const data = await response.json();
         if (!active) return;
         if (!response.ok) {

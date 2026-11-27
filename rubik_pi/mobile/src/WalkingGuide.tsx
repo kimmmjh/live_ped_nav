@@ -11,10 +11,11 @@ import { color, radius, type, ui } from './uiTheme';
 export function WalkingGuide({ route, crossings, responses, counts, onStop, onPosition }: {
   route: WalkingRoute; crossings: RouteCrossing[]; responses: Record<string, CrossingResponse>; counts: Record<string, number>; onStop: () => void; onPosition: (fix: Fix | null) => void;
 }) {
-  const { samples, error, foreground } = useForegroundWalk();
-  const [now, setNow] = useState(Date.now);
+  const { samples, receivedAt, error, foreground } = useForegroundWalk();
+  const [clock, setClock] = useState(Date.now);
   const [passed, setPassed] = useState<string[]>([]);
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  const now = Math.max(clock, receivedAt);
   const fix = samples.at(-1) ?? null;
   const valid = foreground && !error && usableFix(fix, now);
   useEffect(() => { onPosition(valid ? fix : null); }, [fix, valid, onPosition]);
