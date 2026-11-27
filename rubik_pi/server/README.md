@@ -27,16 +27,18 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8001/health
 
 ## 앱 서버 주소와 등록
 
-관리 앱의 운영 주소는 `rubik_pi/mobile/.env.local`의 `EXPO_PUBLIC_SIGNAL_API_URL`에 둔다. 일반 앱은 `mobile/.env.local`의 서버 주소와 공통 조회 키를 사용한다. 두 파일은 Git에서 제외한다. URL이 바뀌면 앱을 다시 빌드한다.
+관리 앱의 운영 주소와 배포용 등록 코드는 Git에서 제외되는 `rubik_pi/mobile/.env.local`의 `EXPO_PUBLIC_SIGNAL_API_URL`, `EXPO_PUBLIC_SIGNAL_ENROLLMENT_CODE`에 둔다. 주소나 배포용 코드가 바뀌면 JS 번들을 다시 생성한다. 일반인용 앱의 공개 게이트웨이 이식 범위는 [앱·서버 변경 기록](../NAVIGATION_PORTING.md)에 있다.
 
-같은 관리 앱 APK의 신규 기기들은 앱을 열 때 자동 등록된다. 팀원 등록이 끝나면 VM에서 열린 초대의 ID를 확인하고 닫는다. 이미 등록된 기기는 계속 조회할 수 있다.
+같은 관리 앱 APK를 받은 사람은 앱을 열면 외부 서버에 자동 등록된다. 등록 코드가 열려 있는 동안 계정, 수동 키 입력, Tailscale 로그인 없이 설치할 수 있고 등록 횟수와 만료 기간에 제한이 없다. 등록에 앞서 네트워크가 끊기면 앱 재실행 또는 다음 서버 요청에서 다시 시도한다. 앱이 사용하는 공개 조회 범위는 상태·장소 검색·신호·경로·횡단 대안이다. T Data 상류 호출 예산은 해당 서버의 공통 정책을 따른다.
+
+APK를 계속 배포할 때는 해당 코드가 열린 상태인지 확인한다. 코드 재발급이 필요하면 운영 서버에서 `python3 access_gateway.py --db access.sqlite3 issue-apk '배포 이름'`으로 새 코드를 만들고 APK를 다시 빌드한다. 배포용 등록 코드는 APK에 포함되며, 운영 서버 관리 자격 증명과 외부 API 키는 서버에 둔다.
 
 ```bash
 cd ~/.local/share/live-ped-nav
 python3 access_gateway.py --db access.sqlite3 list-apk-invites
 ```
 
-초대 ID가 `2`인 경우 다음 명령으로 닫는다.
+특정 APK의 신규 등록을 중단하기로 결정했다면 해당 ID를 닫는다. 이미 등록한 기기의 토큰은 계속 유효하다. 다음 예시는 초대 ID가 `2`인 경우다.
 
 ```bash
 python3 access_gateway.py --db access.sqlite3 close-apk-invite 2

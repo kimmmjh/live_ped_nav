@@ -8,10 +8,30 @@ import { FieldTestRecords } from './FieldTestRecords';
 import { fieldCaptureSupported, type BoardConnection } from './fieldCapture';
 import { ActionButton } from './ActionButton';
 import { color, radius, type, ui } from './uiTheme';
+import type { PreferenceLevel, RoutePreferences } from './routePreferences';
 
-export function MapSettings({ showMapDetails, onChangeMapDetails, onClose }: {
+const preferenceLabels = [
+  ['slope', '경사 피하기'],
+  ['crossings', '횡단보도 줄이기'],
+  ['turns', '회전 줄이기'],
+] as const satisfies readonly (readonly [keyof RoutePreferences, string])[];
+const preferenceLevels = [
+  ['low', '적게'],
+  ['normal', '보통'],
+  ['high', '많이'],
+] as const satisfies readonly (readonly [PreferenceLevel, string])[];
+
+export function MapSettings({
+  showMapDetails, onChangeMapDetails, preferences, preferencesError,
+  onChangePreferences, testModeEnabled, onChangeTestMode, onClose,
+}: {
   showMapDetails: boolean;
   onChangeMapDetails: (value: boolean) => void;
+  preferences: RoutePreferences;
+  preferencesError: string | null;
+  onChangePreferences: (value: RoutePreferences) => void;
+  testModeEnabled: boolean;
+  onChangeTestMode: (value: boolean) => void;
   onClose: () => void;
 }) {
   const [fieldOpen, setFieldOpen] = useState(false);
@@ -55,7 +75,34 @@ export function MapSettings({ showMapDetails, onChangeMapDetails, onClose }: {
             <Text style={styles.label}>현장 촬영</Text>
             <Text style={styles.closeText}>열기</Text>
           </Pressable>}
+          <View style={styles.row}>
+            <View style={styles.description}>
+              <Text style={styles.label}>도보 안내 테스트 모드</Text>
+              <Text style={styles.note}>안내에서 가상 GPS와 신호 주기 진단을 사용할 수 있어요.</Text>
+            </View>
+            <Switch accessibilityLabel="도보 안내 테스트 모드" value={testModeEnabled} onValueChange={onChangeTestMode}
+              trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />
+          </View>
+          <View style={styles.preferences}>
+            <Text accessibilityRole="header" style={type.label}>추천 경로 선호도</Text>
+            <Text style={type.note}>설정을 바꾸면 현재 출발지와 도착지로 경로를 다시 찾아요.</Text>
+            {preferenceLabels.map(([key, label]) => <View key={key} style={styles.preference}>
+              <Text style={type.label}>{label}</Text>
+              <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.segments}>
+                {preferenceLevels.map(([level, title]) => {
+                  const checked = preferences[key] === level;
+                  return <Pressable key={level} accessibilityRole="radio" accessibilityLabel={label + ' ' + title}
+                    accessibilityState={{ checked }} onPress={() => onChangePreferences({ ...preferences, [key]: level })}
+                    style={({ pressed }) => [styles.segment, checked && styles.segmentSelected, pressed && !checked && ui.pressed]}>
+                    <Text style={[type.label, checked && styles.segmentSelectedText]}>{title}</Text>
+                  </Pressable>;
+                })}
+              </View>
+            </View>)}
+            {preferencesError && <Text accessibilityRole="alert" style={type.note}>{preferencesError}</Text>}
+          </View>
           <View style={styles.counter}><ApiCallCounter /></View>
+          <Text style={type.note}>경사 데이터는 지형 고도 기반 추정치입니다. Mapzen Terrain Tiles · USGS</Text>
         </ScrollView>}
       </Animated.View>
     </KeyboardAvoidingView>
@@ -76,4 +123,10 @@ const styles = StyleSheet.create({
   note: { ...type.note, marginTop: 4 },
   fieldButton: { ...ui.card, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 14 },
   counter: { ...ui.card, padding: 14 },
+  preferences: { ...ui.card, padding: 14, gap: 6 },
+  preference: { gap: 6, marginTop: 6 },
+  segments: { flexDirection: 'row', gap: 4, backgroundColor: color.canvas, borderRadius: radius.control, padding: 3 },
+  segment: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control - 2 },
+  segmentSelected: { backgroundColor: color.accent },
+  segmentSelectedText: { color: color.surface },
 });

@@ -1,66 +1,257 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { useForegroundWalk } from './useForegroundWalk';
-import { estimateWait, projectProgress, smoothSpeed, usableFix, type Fix } from './walkingGuidance';
-import { crossingDirection, crossingSideNames, type RouteCrossing } from './routeCrossings';
-import type { CrossingResponse } from './useRouteCrossingSignals';
-import { crossingLabel } from './CrossingSignals';
-import type { WalkingRoute } from './useWalkingRoute';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ActionButton } from './ActionButton';
+import { CrossingChoiceGuide } from './CrossingChoiceGuide';
+import { NavigationSignals } from './NavigationSignals';
+import { usePaceNotice } from './PaceNotice';
+import { SignalCycleDebug } from './SignalCycleDebug';
+import type { Place } from './PlaceSearch';
+import type { CrossingChoice } from './crossingChoices';
+import {
+  arrivalState, buildManeuvers, formatDistance, navigationProgress, needsReroute,
+  nextManeuver, remainingMinutes, trackDeviation, type Deviation,
+} from './navigation';
+import type { RouteCrossing } from './routeCrossings';
+import type { RoutePreferences } from './routePreferences';
+import type { SignalCycle } from './signalCycles';
+import { useForegroundWalk } from './useForegroundWalk';
+import { useNavigationReroute } from './useNavigationReroute';
+import type { CrossingResponse } from './useRouteCrossingSignals';
+import { useSimulatedWalk } from './useSimulatedWalk';
+import type { WalkingRoute } from './useWalkingRoute';
 import { color, radius, type, ui } from './uiTheme';
-export function WalkingGuide({ route, crossings, responses, counts, onStop, onPosition }: {
-  route: WalkingRoute; crossings: RouteCrossing[]; responses: Record<string, CrossingResponse>; counts: Record<string, number>; onStop: () => void; onPosition: (fix: Fix | null) => void;
-}) {
-  const { samples, receivedAt, error, foreground } = useForegroundWalk();
-  const [clock, setClock] = useState(Date.now);
-  const [passed, setPassed] = useState<string[]>([]);
-  useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 1000); return () => clearInterval(timer); }, []);
-  const now = Math.max(clock, receivedAt);
+import { meters, recentWalkSpeed, usableFix, type Coord, type Fix } from './walkingGuidance';
+
+type Props = {
+  route: WalkingRoute;
+  destination: Place;
+  strategy?: string;
+  preferences: RoutePreferences;
+  crossings: RouteCrossing[];
+  responses: Record<string, CrossingResponse>;
+  counts: Record<string, number>;
+  choices: CrossingChoice[];
+  collectionCrossings: RouteCrossing[];
+  choiceError?: string;
+  signalCycles: Record<string, SignalCycle>;
+  testModeEnabled: boolean;
+  testing: boolean;
+  picking: boolean;
+  placed: { point: Coord; id: number } | null;
+  following: boolean;
+  hidden: boolean;
+  onStop: () => void;
+  onPosition: (fix: Fix | null, along: number | null) => void;
+  onRoute: (route: WalkingRoute) => void;
+  onFollow: () => void;
+  onOverview: () => void;
+  onSettings: () => void;
+  onTesting: (value: boolean) => void;
+  onPicking: (value: boolean) => void;
+};
+
+export function WalkingGuide({
+  route, destination, strategy, preferences, crossings, responses, counts, choices, collectionCrossings, choiceError,
+  signalCycles, testModeEnabled, testing, picking, placed, following, hidden, onStop, onPosition, onRoute,
+  onFollow, onOverview, onSettings, onTesting, onPicking,
+}: Props) {
+  const real = useForegroundWalk(!testing);
+  const simulation = useSimulatedWalk(route.coordinates, testing, real.foreground, placed);
+  const { foreground } = real;
+  const samples = testing ? simulation.samples : real.samples;
+  const error = testing ? null : real.error;
+  const receivedAt = testing ? samples.at(-1)?.timestamp ?? 0 : real.receivedAt;
+  const [now, setNow] = useState(Date.now);
+  const [arrived, setArrived] = useState(false);
+  const [cursor, setCursor] = useState<{
+    route: WalkingRoute; fix: Fix; progress: ReturnType<typeof navigationProgress>; deviation: Deviation | null;
+  } | null>(null);
+  const [skipped, setSkipped] = useState<{ route: WalkingRoute; keys: string[] } | null>(null);
+  const activeCrossings = skipped?.route === route ? crossings.filter(crossing => !skipped.keys.includes(crossing.key)) : crossings;
+  const [testContext, setTestContext] = useState({ revision: simulation.revision, point: placed?.id });
+  if (testContext.revision !== simulation.revision || testContext.point !== placed?.id) {
+    setTestContext({ revision: simulation.revision, point: placed?.id });
+    setArrived(false);
+    setCursor(null);
+    setSkipped(null);
+  }
+
+  const arrivalSamples = useRef({ timestamp: 0, count: 0 });
+  const { reroute, loading: rerouting, error: rerouteError } = useNavigationReroute(
+    foreground && !arrived, destination, strategy, onRoute, preferences,
+  );
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    arrivalSamples.current = { timestamp: 0, count: 0 };
+  }, [route, simulation.revision, placed?.id]);
+
   const fix = samples.at(-1) ?? null;
-  const valid = foreground && !error && usableFix(fix, now);
-  useEffect(() => { onPosition(valid ? fix : null); }, [fix, valid, onPosition]);
-  const progress = valid ? projectProgress([fix.longitude, fix.latitude], route.coordinates) : null;
-  const onRoute = !!progress && progress.gap <= 35;
-  const speed = valid ? smoothSpeed(samples, now) : null;
-  const next = onRoute ? crossings.find(c => c.endAlong + 5 >= progress!.along && !passed.includes(c.key)) : undefined;
-  const distance = next && progress ? Math.max(0, next.along - progress.along) : null;
-  const signal = next?.intersection ? responses[next.intersection.id] : undefined;
-  const direction = next ? crossingDirection(next, signal?.data, counts[next.intersection?.id ?? '']) : undefined;
-  const estimate = signal?.data && direction && distance !== null ? estimateWait(signal.data, direction,
-    (now - signal.at) / 1000, distance, speed) : null;
-  const slow = estimate !== null && estimate.wait >= 60;
-  const remaining = progress ? Math.max(0, progress.total - progress.along) : null;
-  return <View style={styles.panel}>
-    <View style={styles.row}><Text style={styles.title}>도보 안내 · {speed === null ? '—' : (speed * 3.6).toFixed(1)} km/h</Text>
-      <ActionButton label="종료" variant="ghost" onPress={onStop} /></View>
-    {error ? <Text style={ui.error}>{error}</Text> : !foreground ? <Text style={type.body}>앱으로 돌아오면 안내를 이어서 해요.</Text> : !valid ?
-      <Text style={type.body}>정확한 현재 위치와 속도를 확인하고 있어요.</Text> : !onRoute ?
-      <Text style={styles.warning}>선택 경로에서 벗어났어요. 경로로 이동해 주세요.</Text> :
-      <Text style={styles.distance}>남은 거리 약 {Math.round(remaining!)}m{remaining! < 10 ? ' · 경로 끝에 도착했습니다' : ''}</Text>}
-    {next && distance !== null && <>
-      <Text style={styles.note}>다음 횡단보도 · {next.facilityName || next.intersection?.name || '신호 연결 미확인'} · 약 {Math.round(distance)}m</Text>
-      {speed !== null && speed >= 0.3 && <Text style={styles.note}>현재 속도로 약 {Math.ceil(distance / speed)}초 후 도착</Text>}
-      <Text style={styles.note}>자동 매칭(미검증) · {crossingLabel(next, signal, now, counts[next.intersection?.id ?? ''])}</Text>
-      {signal?.data && <>
-        {signal.data.mock && <Text style={styles.note}>모의 신호 · 대기 예측 없음</Text>}
-        {direction && <Text style={slow ? styles.warning : styles.note} accessibilityLiveRegion="polite">
-          {estimate ? `${crossingSideNames[direction]}측 횡단보도 기준 · 현재 속도로 이동하면 ${slow ? "1분 이상 대기 예상 · " : ""}약 ${Math.ceil(estimate.wait)}초` :
-            '현재 정보로는 도착 시 대기시간을 예측할 수 없어요.'}
-        </Text>}
-      </>}
-      <ActionButton label="이 횡단보도 건너뛰기" variant="secondary" style={styles.skip}
-        onPress={() => setPassed(ids => [...ids, next.key])} />
-    </>}
-    {valid && onRoute && !next && <Text style={styles.note}>남은 보행 신호 없음</Text>}
+  const currentTime = Math.max(now, receivedAt);
+  const valid = foreground && !error && usableFix(fix, currentTime);
+  let progress = valid && cursor?.route === route ? cursor.progress : null;
+  if (valid && (cursor?.route !== route || cursor.fix !== fix)) {
+    const previous = cursor?.route === route ? cursor : null;
+    progress = navigationProgress([fix.longitude, fix.latitude], route.coordinates, previous?.progress.along);
+    setCursor({ route, fix, progress, deviation: trackDeviation(previous?.deviation ?? null, fix, progress.gap) });
+  }
+  const offRoute = valid && cursor?.route === route && needsReroute(cursor.deviation);
+  const along = progress && !offRoute ? progress.along : null;
+  const remaining = progress && along !== null ? Math.max(0, progress.total - along) : null;
+  const arrival = valid && progress && remaining !== null
+    ? arrivalState(fix, remaining, progress.gap, [destination.longitude, destination.latitude]) : 'walking';
+  const recent = recentWalkSpeed(samples, currentTime);
+  const speed = valid ? recent.speed : null;
+
+  useEffect(() => {
+    onPosition(valid ? { ...fix, speed } : null, along);
+  }, [fix, valid, along, onPosition, speed]);
+  useEffect(() => {
+    if (!valid) {
+      arrivalSamples.current = { timestamp: 0, count: 0 };
+      return;
+    }
+    if (arrived) return;
+    if (arrivalSamples.current.timestamp !== fix.timestamp) {
+      const count = arrival === 'arrived' ? arrivalSamples.current.count + 1 : 0;
+      arrivalSamples.current = { timestamp: fix.timestamp, count };
+      if (count >= 3) setArrived(true);
+    }
+    if (offRoute) void reroute(fix);
+  }, [fix, valid, arrival, arrived, offRoute, reroute]);
+
+  const turns = useMemo(() => buildManeuvers(route.coordinates), [route]);
+  const turn = along === null ? undefined : nextManeuver(turns, along);
+  const turnDistance = turn && along !== null ? Math.max(0, turn.along - along) : 0;
+  const eta = remaining === null ? null : remainingMinutes(remaining, speed);
+  let instruction = turn?.label ?? '경로를 따라 이동하세요';
+  let subtitle = formatDistance(turnDistance) + ' 앞';
+  if (arrived) {
+    instruction = '목적지에 도착했어요';
+    subtitle = destination.name;
+  } else if (error) {
+    instruction = '현재 위치를 확인할 수 없어요';
+    subtitle = error;
+  } else if (!foreground) {
+    instruction = '안내 일시 정지';
+    subtitle = '앱으로 돌아오면 안내를 이어서 해요.';
+  } else if (!valid) {
+    instruction = '현재 위치 확인 중';
+    subtitle = 'GPS 신호를 기다리고 있어요.';
+  } else if (rerouting || offRoute) {
+    instruction = rerouting ? '현재 위치에서 경로를 다시 찾는 중' : '경로에서 벗어났어요';
+    subtitle = '기존 경로까지 약 ' + formatDistance(progress?.gap ?? 0);
+  } else if (arrival === 'nearby') {
+    instruction = '목적지 인근에 도착했어요';
+    subtitle = '도보 경로 끝 · 목적지까지 직선 약 ' + formatDistance(
+      meters([fix.longitude, fix.latitude], [destination.longitude, destination.latitude]),
+    );
+  }
+  const paceNotice = usePaceNotice({
+    crossings: activeCrossings, responses, counts, along, speed, fix, now,
+    enabled: !hidden && along !== null && !arrived && !rerouting
+      && recent.duration >= 10 && !!progress && progress.gap <= 10,
+  });
+  if (hidden) return null;
+
+  return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+    <View style={styles.banner} accessibilityLiveRegion="polite">
+      <View style={styles.iconBox}>
+        {rerouting || (!valid && !error)
+          ? <ActivityIndicator color={color.surface} />
+          : <Text style={styles.icon}>{arrived ? '✓' : turn?.icon ?? '↑'}</Text>}
+      </View>
+      <View style={styles.bannerText}>
+        <Text style={type.title}>{instruction}</Text>
+        <Text style={type.note}>{subtitle}</Text>
+        {error && <ActionButton variant="ghost" label="위치 권한 설정 열기" onPress={() => void Linking.openSettings()} />}
+      </View>
+    </View>
+    <View style={styles.bottom} pointerEvents="box-none">
+      <View style={styles.controls}>
+        <ActionButton variant="secondary" style={styles.mapButton} label="전체 경로" onPress={onOverview} />
+        <ActionButton variant={following ? 'primary' : 'secondary'} style={following ? styles.followingButton : styles.mapButton}
+          label={testing ? '가상 위치' : '내 위치'} accessibilityLabel="현재 위치 따라가기" onPress={onFollow} />
+        <ActionButton variant="secondary" style={styles.mapButton} label="설정" onPress={onSettings} />
+      </View>
+      <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
+        {testModeEnabled && <>
+          <View style={styles.testRow}>
+            <Text style={styles.testLabel}>{testing ? 'GPS 테스트 모드' : '안내 테스트'}</Text>
+            <ActionButton variant="ghost" label={testing ? '실제 GPS로 전환' : 'GPS 테스트'} onPress={() => onTesting(!testing)} />
+          </View>
+          <SignalCycleDebug crossings={collectionCrossings} responses={responses} counts={counts} cycles={signalCycles} now={now} />
+          {choiceError && <Text style={type.note}>{choiceError}</Text>}
+        </>}
+        {testing && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.testControls}>
+          <ActionButton variant="secondary" label={simulation.playing ? '일시정지' : '재생'}
+            onPress={() => { onPicking(false); simulation.setPlaying(!simulation.playing); }} />
+          <ActionButton variant="secondary" label={(simulation.kmh / 3.6).toFixed(1) + ' m/s'} accessibilityLabel="가상 보행 속도 변경"
+            onPress={() => simulation.setKmh(({ 2: 4, 4: 6, 6: 10, 10: 2 } as Record<number, number>)[simulation.kmh] ?? 4)} />
+          <ActionButton variant="secondary" label="처음" onPress={() => simulation.jump(0)} />
+          <ActionButton variant="secondary" label="−50m" onPress={() => simulation.jump(simulation.along - 50)} />
+          <ActionButton variant="secondary" label="+50m" onPress={() => simulation.jump(simulation.along + 50)} />
+          <ActionButton variant="secondary" label="다음 신호등" onPress={() => {
+            const target = activeCrossings.find(crossing => crossing.along > simulation.along + 21);
+            if (target) simulation.jump(Math.max(0, target.along - 20));
+          }} />
+          <ActionButton variant="secondary" label={picking ? '위치 지정 취소' : '지도에서 위치 지정'} onPress={() => {
+            simulation.setPlaying(false);
+            onPicking(!picking);
+          }} />
+        </ScrollView>}
+        {picking && <Text style={type.note}>지도를 누르면 가상 위치가 이동해요.</Text>}
+        <Text numberOfLines={1} style={type.label}>도착 · {destination.name}</Text>
+        <View style={styles.stats}>
+          <View style={styles.stat}><Text style={styles.value}>{arrived ? '도착' : eta ? eta.minutes + '분' : '—'}</Text><Text style={type.note}>예상 소요</Text></View>
+          <View style={styles.stat}><Text style={styles.value}>{arrived ? '0m' : remaining === null ? '—' : formatDistance(remaining)}</Text><Text style={type.note}>남은 거리</Text></View>
+          <View style={styles.stat}><Text style={styles.value}>{speed === null ? '—' : speed.toFixed(1)}</Text><Text style={type.note}>최근 1분 평균 · m/s</Text></View>
+        </View>
+        {eta?.estimated && !arrived && <Text style={type.note}>평균 보행 속도로 예상한 시간이에요.</Text>}
+        {along !== null && progress && progress.total > 0 && <View style={styles.track}>
+          <View style={[styles.fill, { width: Math.min(100, along / progress.total * 100) + '%' } as { width: `${number}%` }]} />
+        </View>}
+        {paceNotice}
+        {along !== null && !arrived && <NavigationSignals crossings={activeCrossings} responses={responses}
+          counts={counts} cycles={signalCycles} along={along} speed={speed} now={now}
+          onSkip={key => setSkipped(previous => ({ route, keys: [...(previous?.route === route ? previous.keys : []), key] }))} />}
+        {along !== null && !arrived && <CrossingChoiceGuide choices={choices} responses={responses} counts={counts}
+          cycles={signalCycles} along={along} speed={speed} now={now} onRoute={onRoute} />}
+        {rerouteError && <Text style={ui.error}>경로를 다시 찾지 못했습니다. 기존 경로로 안내를 계속해요. {rerouteError}</Text>}
+        <View style={styles.actions}>
+          {!arrived && <ActionButton variant="secondary" disabled={!valid || rerouting} style={styles.action}
+            label={rerouting ? '다시 찾는 중…' : '다시 찾기'} onPress={() => { if (valid) void reroute(fix, true); }} />}
+          <ActionButton onPress={onStop} style={styles.action} label={arrived ? '안내 완료' : '안내 종료'} />
+        </View>
+      </ScrollView>
+    </View>
   </View>;
 }
+
 const styles = StyleSheet.create({
-  panel: { ...ui.card, ...ui.floating, position: 'absolute', left: 12, right: 12, bottom: 76, padding: 12 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
-  title: { ...type.label, ...type.number, fontSize: 16, flexShrink: 1 },
-  distance: { ...type.label, ...type.number, color: color.accent },
-  note: { ...type.note, ...type.number, marginTop: 5 },
-  skip: { alignSelf: 'flex-start', marginTop: 8 },
-  warning: { ...type.note, ...type.number, marginTop: 6, padding: 8, borderRadius: radius.control,
-    backgroundColor: color.warningTint, color: color.warning, fontWeight: '700' },
+  banner: { ...ui.card, ...ui.floating, position: 'absolute', top: 60, left: 12, right: 12,
+    padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  iconBox: { width: 52, height: 52, borderRadius: radius.control,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: color.accent },
+  icon: { ...type.title, fontSize: 30, lineHeight: 36, color: color.surface },
+  bannerText: { flex: 1 },
+  bottom: { position: 'absolute', bottom: 0, left: 0, right: 0, maxHeight: '65%' },
+  controls: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, paddingHorizontal: 12, marginBottom: 8 },
+  mapButton: { ...ui.card, ...ui.floating, backgroundColor: color.surface },
+  followingButton: { ...ui.floating, backgroundColor: color.accent },
+  sheet: { backgroundColor: color.surface, borderColor: color.border, borderTopWidth: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
+  sheetContent: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 32, gap: 8 },
+  testRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  testLabel: { ...type.label, color: color.warning },
+  testControls: { gap: 6 },
+  stats: { flexDirection: 'row', gap: 8 },
+  stat: { flex: 1 },
+  value: { ...type.title, ...type.number },
+  track: { height: 4, backgroundColor: color.controlBorder, borderRadius: 2 },
+  fill: { height: 4, borderRadius: 2, backgroundColor: color.route },
+  actions: { flexDirection: 'row', gap: 8 },
+  action: { flex: 1 },
 });

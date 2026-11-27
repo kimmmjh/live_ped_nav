@@ -61,3 +61,14 @@ data/seoul_ped_network.geojson
 
 # Downloaded public terrain tiles
 /.cache/terrain/
+
+temp/
+rubik_pi/MEMORY.md
+rubik_pi/RNAVIGATION_PORTING.md
+rubik_pi/RUBIK_PI3_HANDOFF.md
+
+# Local Codex and Claude Code collaboration files
+/AGENTS.md
+/CLAUDE.local.md
+/AI_NOTES.md
+/AI_HANDOFF.md

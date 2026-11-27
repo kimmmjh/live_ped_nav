@@ -19,6 +19,13 @@ import { useWalkingRoute } from "./src/useWalkingRoute";
 
 import { groupSignalCrossings, routeCrossings, uniqueSignalMarkers } from "./src/routeCrossings";
 import { useRouteCrossingSignals } from "./src/useRouteCrossingSignals";
+import { useRoutePreferences } from "./src/useRoutePreferences";
+import { useRouteHistory } from "./src/useRouteHistory";
+import { routePollingIds } from "./src/signalPolling";
+import { useRouteSignalCycles } from "./src/useRouteSignalCycles";
+import { useCrossingChoices } from "./src/useCrossingChoices";
+import { choiceCrossings } from "./src/crossingChoices";
+import { CrossingSignalPanel } from "./src/CrossingSignalPanel";
 import { useCrossingCounts } from "./src/useCrossingCounts";
 import { CrossingSignals, crossingLabel } from "./src/CrossingSignals";
 
@@ -27,7 +34,10 @@ import { WalkingGuide } from "./src/WalkingGuide";
 import { ActionButton } from "./src/ActionButton";
 import { LocateIcon, PinIcon, SearchIcon } from "./src/Icons";
 import { color, fontFamily, radius, type, ui } from "./src/uiTheme";
-import type { Fix } from "./src/walkingGuidance";
+import { meters, projectProgress, type Coord, type Fix } from "./src/walkingGuidance";
+import { completedRoute } from "./src/navigation";
+import { slopeOverlays } from "./src/routeSlope";
+import type { WalkingRoute } from "./src/useWalkingRoute";
 
 const fonts = [{
   fontFamily,
@@ -133,31 +143,108 @@ function WalkMap() {
   const [layer, setLayer] = useState(emptyWalkLayer);
   const [loadError, setLoadError] = useState(false);
   const [selected, setSelected] = useState<Intersection | null>(null);
-  const { routes, requestKey, error: routeError, loading: routeLoading, retry } = useWalkingRoute(origin, destination);
+  const { preferences, update: updatePreferences, error: preferencesError } = useRoutePreferences();
+  const { history, remember, clearHistory } = useRouteHistory();
+  const { routes, notes, requestKey, error: routeError, loading: routeLoading, retry } = useWalkingRoute(origin, destination, preferences);
+  const recommendedIndex = routes?.findIndex(candidate => candidate.recommended) ?? -1;
   const [routeChoice, setRouteChoice] = useState({ key: "", index: 0 });
-  const routeIndex = routeChoice.key === requestKey ? Math.min(routeChoice.index, (routes?.length ?? 1) - 1) : 0;
-  const route = routes?.[routeIndex];
+  const routeIndex = routeChoice.key === requestKey ? Math.min(routeChoice.index, (routes?.length ?? 1) - 1) : Math.max(0, recommendedIndex);
+  const previewRoute = routes?.[routeIndex];
   const guideKey = `${requestKey}:${routeIndex}`;
   const [activeGuide, setActiveGuide] = useState<string | null>(null);
-  const guiding = !!route && activeGuide === guideKey;
-  const [position, setPosition] = useState<{ key: string; fix: Fix } | null>(null);
-  const pendingGuideZoom = useRef<string | null>(null);
-  const onPosition = useCallback((fix: Fix | null) => {
-    setPosition(fix ? { key: guideKey, fix } : null);
-    // Center once on the first usable guidance fix; subsequent GPS updates allow free panning.
-    if (fix && guiding && pendingGuideZoom.current === guideKey && map.current) {
-      pendingGuideZoom.current = null;
-      map.current.animateCameraTo({ latitude: fix.latitude, longitude: fix.longitude, zoom: 17 });
+  const [navigationRoute, setNavigationRoute] = useState<{ key: string; route: WalkingRoute } | null>(null);
+  const guiding = !!previewRoute && activeGuide === guideKey;
+  const route = guiding && navigationRoute?.key === guideKey ? navigationRoute.route : previewRoute;
+  const [position, setPosition] = useState<{ key: string; fix: Fix; along: number | null } | null>(null);
+  const [following, setFollowing] = useState(true);
+  const followRef = useRef(true);
+  const lastFollowedFix = useRef<Coord | null>(null);
+  const [testModeEnabled, setTestModeEnabled] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [testPoint, setTestPoint] = useState<{ point: Coord; id: number } | null>(null);
+  const [endedCycleSession, setEndedCycleSession] = useState<string | null>(null);
+  const [crossingSelection, setCrossingSelection] = useState<{ route: WalkingRoute; key: string } | null>(null);
+  const onPosition = useCallback((fix: Fix | null, along: number | null) => {
+    setPosition(fix ? { key: guideKey, fix, along } : null);
+    if (fix && guiding && followRef.current) {
+      const next: Coord = [fix.longitude, fix.latitude];
+      const previous = lastFollowedFix.current;
+      if (previous && meters(previous, next) < 1) return;
+      lastFollowedFix.current = next;
+      map.current?.animateCameraTo({ latitude: fix.latitude, longitude: fix.longitude, zoom: 17 });
     }
   }, [guideKey, guiding]);
+  const onNavigationRoute = useCallback((next: WalkingRoute) => {
+    setNavigationRoute({ key: guideKey, route: next });
+    setSelected(null);
+    setCrossingSelection(null);
+  }, [guideKey]);
+  const setLocationPicking = (value: boolean) => {
+    setPicking(value);
+    if (value) {
+      followRef.current = false;
+      setFollowing(false);
+    }
+  };
+  const setSimulation = (value: boolean) => {
+    setTesting(value && testModeEnabled);
+    setPicking(false);
+    setTestPoint(null);
+    setPosition(null);
+    setNavigationRoute(null);
+    followRef.current = true;
+    lastFollowedFix.current = null;
+    setFollowing(true);
+  };
+  const stopGuide = () => {
+    if (guiding) setEndedCycleSession(guideKey);
+    setActiveGuide(null);
+    setPosition(null);
+    setNavigationRoute(null);
+    setCrossingSelection(null);
+    setTesting(false);
+    setPicking(false);
+    setTestPoint(null);
+  };
   const rawCrossings = useMemo(() => routeCrossings(route, allIntersections)
     .filter(crossing => crossing.hasSignal === true || (crossing.hasSignal === undefined && crossing.intersection)), [route]);
-  const crossingResponses = useRouteCrossingSignals(rawCrossings);
-  const crossingCounts = useCrossingCounts(rawCrossings);
+  const choiceResult = useCrossingChoices(route);
+  const collectionCrossings = useMemo(() => [
+    ...rawCrossings,
+    ...(choiceResult?.choices ?? []).flatMap(choice => choiceCrossings(choice, allIntersections).flat()
+      .map(crossing => ({ ...crossing, along: choice.start_m + crossing.along, endAlong: choice.end_m }))),
+  ], [rawCrossings, choiceResult]);
+  const shouldCollectSignals = endedCycleSession !== guideKey;
+  const { responses: crossingResponses, updatePollingIds } = useRouteCrossingSignals(collectionCrossings, guideKey, shouldCollectSignals);
+  const crossingCounts = useCrossingCounts(collectionCrossings);
+  const signalCycles = useRouteSignalCycles(guideKey, shouldCollectSignals, collectionCrossings, crossingResponses, crossingCounts);
+  useEffect(() => {
+    const update = () => updatePollingIds(routePollingIds(collectionCrossings, crossingResponses, crossingCounts, signalCycles,
+      guiding && position?.key === guideKey ? position : null, Date.now()));
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [collectionCrossings, crossingResponses, crossingCounts, signalCycles, guiding, position, guideKey, updatePollingIds]);
   const crossings = useMemo(() => groupSignalCrossings(rawCrossings, crossingResponses, crossingCounts),
     [rawCrossings, crossingResponses, crossingCounts]);
   const signalMarkers = useMemo(() => uniqueSignalMarkers(crossings.filter(crossing => crossing.hasSignal === true),
     crossingResponses, crossingCounts), [crossings, crossingResponses, crossingCounts]);
+  const selectedCrossing = crossingSelection && crossingSelection.route === route
+    ? crossings.find(crossing => crossing.key === crossingSelection.key) : undefined;
+  const showCrossing = (crossing: typeof crossings[number]) => {
+    if (!route || picking) return;
+    setSelected(null);
+    setCrossingSelection({ route, key: crossing.key });
+    followRef.current = false;
+    setFollowing(false);
+    map.current?.animateCameraTo({ latitude: crossing.center[1], longitude: crossing.center[0], zoom: 18 });
+  };
+  const profileSignals = useMemo(() => (routes ?? []).map(candidate => {
+    const markers = candidate === route ? signalMarkers : uniqueSignalMarkers(
+      routeCrossings(candidate, allIntersections).filter(crossing => crossing.hasSignal === true), crossingResponses, crossingCounts);
+    return markers.map(marker => ({ key: marker.key, distance: projectProgress(marker.center, candidate.coordinates).along }));
+  }), [routes, route, signalMarkers, crossingResponses, crossingCounts]);
   const [signalNow, setSignalNow] = useState(Date.now);
   useEffect(() => {
     if (!rawCrossings.length) return;
@@ -165,7 +252,11 @@ function WalkMap() {
     return () => clearInterval(timer);
   }, [rawCrossings]);
   const routeCoords = useMemo(() => route?.coordinates.map(([longitude, latitude]) => ({ latitude, longitude })) ?? [], [route]);
-  useEffect(() => {
+  const slopeLines = useMemo(() => slopeOverlays(route?.elevation), [route]);
+  const traveled = useMemo(() => guiding && route && position?.key === guideKey
+    ? completedRoute(route.coordinates, position.along).map(([longitude, latitude]) => ({ latitude, longitude }))
+    : [], [guiding, route, position, guideKey]);
+  const fitRoute = useCallback(() => {
     if (!route) return;
     const longitudes = route.coordinates.map(p => p[0]);
     const latitudes = route.coordinates.map(p => p[1]);
@@ -177,6 +268,10 @@ function WalkMap() {
       coord1: { latitude: south - dy, longitude: west - dx }, coord2: { latitude: north + dy, longitude: east + dx },
     });
   }, [route]);
+  useEffect(() => { if (!guiding) fitRoute(); }, [fitRoute, guiding]);
+  useEffect(() => {
+    if (origin && destination) remember({ origin, destination });
+  }, [origin, destination, remember]);
   const intersections = useMemo(() => visibleIntersections(region), [region]);
 
   const markers = useMemo(() => showMapDetails ? intersections.locations.filter(point =>
@@ -218,7 +313,8 @@ function WalkMap() {
 
   const clearRoute = () => {
     Keyboard.dismiss(); setOrigin(null); setDestination(null); setSelected(null);
-    setActiveGuide(null); setPosition(null); setRouteChoice({ key: "", index: 0 });
+    stopGuide();
+    setRouteChoice({ key: "", index: 0 });
   };
   // Like commercial map apps, an empty origin starts as the current location and the destination search opens.
   const openRoute = () => {
@@ -233,8 +329,7 @@ function WalkMap() {
   const selectEndpoint = (target: Endpoint, place: Place) => {
     if (target === "origin") setOrigin(place); else setDestination(place);
     setSelected(null);
-    setActiveGuide(null);
-    setPosition(null);
+    stopGuide();
     map.current?.animateCameraTo({ latitude: place.latitude, longitude: place.longitude, zoom: 16 });
   };
   const confirmPick = () => {
@@ -271,6 +366,12 @@ function WalkMap() {
           cameraCenter.current = { latitude, longitude };
           setRegion(naverRegionToCenter(visibleRegion));
         }}
+        onTapMap={({ latitude, longitude }) => {
+          if (guiding && testing && picking) {
+            setTestPoint({ point: [longitude, latitude], id: Date.now() });
+            setPicking(false);
+          }
+        }}
         isZoomGesturesEnabled={true}
         isShowZoomControls={false}
         isTiltGesturesEnabled={false}
@@ -288,18 +389,22 @@ function WalkMap() {
             image={selected?.id === point.id ? require("./assets/signal-marker-selected.png") : require("./assets/signal-marker.png")}
             anchor={{ x: 0.5, y: 1 }}
             caption={{ text: point.name, minZoom: 16, textSize: 11 }}
-            onTap={() => setSelected(point)} />
+            onTap={() => { if (!picking) { setCrossingSelection(null); setSelected(point); } }} />
         ))}
         {signalMarkers.map(crossing => <NaverMapMarkerOverlay key={crossing.key}
           latitude={crossing.center[1]} longitude={crossing.center[0]} width={20} height={28} zIndex={200}
           isForceShowIcon={true} isHideCollidedMarkers={false} isHideCollidedSymbols={false}
           image={require("./assets/signal-marker-selected.png")} anchor={{ x: 0.5, y: 1 }}
-          caption={{ text: `${crossingLabel(crossing, crossingResponses[crossing.intersection?.id ?? ''], signalNow, crossingCounts[crossing.intersection?.id ?? ''])} · 자동매칭`, textSize: 11 }}
-          onTap={() => { setSelected(null); map.current?.animateCameraTo({ latitude: crossing.center[1], longitude: crossing.center[0], zoom: 18 }); }} />)}
-        {routeCoords.length >= 2 && <NaverMapPolylineOverlay coords={routeCoords} width={6} color={color.route} zIndex={100} />}
+          caption={{ text: `${crossingLabel(crossing, crossingResponses[crossing.intersection?.id ?? ''], signalNow, crossingCounts[crossing.intersection?.id ?? ''])} · 자동매칭`, minZoom: 16, textSize: 11 }}
+          onTap={() => showCrossing(crossing)} />)}
+        {routeCoords.length >= 2 && <NaverMapPolylineOverlay coords={routeCoords} width={6}
+          color={slopeLines.length ? color.disabled : color.route} zIndex={100} />}
+        {slopeLines.map((line, index) => <NaverMapPolylineOverlay key={index} coords={line.coords}
+          width={6} color={line.color} zIndex={101} />)}
+        {traveled.length >= 2 && <NaverMapPolylineOverlay coords={traveled} width={7} color={color.disabled} zIndex={102} />}
         {guiding && position?.key === guideKey && <NaverMapMarkerOverlay
           latitude={position.fix.latitude} longitude={position.fix.longitude} width={22} height={28}
-          tintColor="#0891b2" caption={{ text: "현재 위치", textSize: 12 }} />}
+          tintColor={color.route} caption={{ text: testing ? "가상 위치" : "현재 위치", textSize: 12 }} />}
         {!guiding && locatedPlace && <NaverMapMarkerOverlay latitude={locatedPlace.latitude} longitude={locatedPlace.longitude}
           width={22} height={28} tintColor="#0891b2" caption={{ text: "현재 위치", textSize: 12 }} />}
         {origin && <NaverMapMarkerOverlay latitude={origin.latitude} longitude={origin.longitude}
@@ -319,7 +424,7 @@ function WalkMap() {
           <ActionButton label={`이 위치를 ${endpointName[pickTarget]}로`} onPress={confirmPick} style={styles.pickConfirm} />
         </View>
       </>}
-      {!routeOpen && !pickTarget && <View style={styles.topBar} pointerEvents="box-none">
+      {!routeOpen && !pickTarget && !guiding && <View style={styles.topBar} pointerEvents="box-none">
         <Pressable accessibilityRole="button" accessibilityLabel="설정 열기"
           style={({ pressed }) => [ui.card, ui.floating, styles.settingsButton, pressed && ui.pressed]}
           onPress={() => { Keyboard.dismiss(); setSettingsOpen(true); }}>
@@ -340,42 +445,74 @@ function WalkMap() {
           </Pressable>}
         </View>
       </View>}
-      {(routeLoading || routeError || route) && !selected && !guiding && !routeOpen && !pickTarget && <View style={[styles.routeInfo, (routeLoading || routeError) && styles.routeFeedback]}>
+      {(routeLoading || routeError || route) && !selected && !selectedCrossing && !guiding && !routeOpen && !pickTarget && <View style={[styles.routeInfo, (routeLoading || routeError) && styles.routeFeedback]}>
         {route && <CrossingSignals crossings={crossings} responses={crossingResponses} counts={crossingCounts} now={signalNow}
-          onSelect={crossing => map.current?.animateCameraTo({ latitude: crossing.center[1], longitude: crossing.center[0], zoom: 18 })} />}
+          cycles={signalCycles} onSelect={showCrossing} />}
         {routeLoading ? <Text style={type.body}>도보 경로 찾는 중…</Text> : routeError ? <>
           <Text style={ui.error}>{routeError}</Text>
           <ActionButton label="다시 시도" variant="secondary" onPress={retry} style={styles.retry} />
-        </> : routes && <RouteCards key={requestKey} routes={routes} selectedIndex={routeIndex}
+        </> : routes && <RouteCards key={requestKey} routes={routes} selectedIndex={routeIndex} notes={notes} signalPositions={profileSignals}
           onSelect={index => { setRouteChoice({ key: requestKey, index }); setSelected(null); }} />}
       </View>}
-      {route && !selected && !guiding && !routeOpen && !pickTarget && <View style={styles.startBar}>
+      {route && !selected && !selectedCrossing && !guiding && !routeOpen && !pickTarget && <View style={styles.startBar}>
         <ActionButton label={`경로 ${routeIndex + 1} 안내 시작`} style={styles.startButton}
           onPress={() => {
             Keyboard.dismiss();
-            pendingGuideZoom.current = guideKey;
+            setSimulation(false);
+            setEndedCycleSession(null);
+            setCrossingSelection(null);
             setActiveGuide(guideKey); setSelected(null);
           }} />
       </View>}
       {routeOpen && <PlaceSearch origin={origin} destination={destination} originPending={originPending} initialTarget={routeTarget}
+        history={history} onClearHistory={clearHistory} onHistorySelect={entry => {
+          setOrigin(entry.origin);
+          setDestination(entry.destination);
+          setRouteChoice({ key: "", index: 0 });
+          setSelected(null);
+          stopGuide();
+          setRouteOpen(false);
+          retry();
+        }}
         onClose={() => setRouteOpen(false)} onClear={clearRoute}
         onPickOnMap={target => { Keyboard.dismiss(); setRouteOpen(false); setPickTarget(target); }} onSwap={() => {
         setOrigin(destination);
         setDestination(origin);
         setRouteChoice({ key: "", index: 0 });
         setSelected(null);
-        setActiveGuide(null);
-        setPosition(null);
+        stopGuide();
       }} onSelect={selectEndpoint} />}
       {message && (
         <View style={[ui.card, ui.floating, styles.notice]} pointerEvents="none">
           <Text style={type.body}>{message}</Text>
         </View>
       )}
-      {guiding && route && <WalkingGuide key={guideKey} route={route} crossings={crossings} responses={crossingResponses} counts={crossingCounts}
-        onStop={() => { setActiveGuide(null); setPosition(null); }} onPosition={onPosition} />}
+      {guiding && route && destination && <WalkingGuide key={guideKey + ':' + testing}
+        route={route} destination={destination} preferences={preferences}
+        strategy={previewRoute?.recommended ? 'recommended' : previewRoute?.strategies?.[0]}
+        crossings={crossings} responses={crossingResponses} counts={crossingCounts}
+        choices={choiceResult?.choices ?? []} choiceError={choiceResult?.error}
+        collectionCrossings={collectionCrossings} signalCycles={signalCycles}
+        testModeEnabled={testModeEnabled} testing={testing} picking={picking} placed={testPoint}
+        onTesting={setSimulation} onPicking={setLocationPicking}
+        hidden={!!selected || !!selectedCrossing || settingsOpen} following={following}
+        onOverview={() => { followRef.current = false; setFollowing(false); fitRoute(); }}
+        onFollow={() => {
+          followRef.current = true;
+          setFollowing(true);
+          if (position?.key === guideKey) {
+            lastFollowedFix.current = [position.fix.longitude, position.fix.latitude];
+            map.current?.animateCameraTo({ latitude: position.fix.latitude, longitude: position.fix.longitude, zoom: 17 });
+          }
+        }}
+        onSettings={() => setSettingsOpen(true)}
+        onRoute={onNavigationRoute} onStop={stopGuide} onPosition={onPosition} />}
       {selected && <SignalPanel key={selected.id} intersection={selected} onClose={() => setSelected(null)} />}
-      {!selected && !routeOpen && <Pressable accessibilityRole="button" accessibilityLabel="내 현위치로 지도 이동"
+      {selectedCrossing && <CrossingSignalPanel crossing={selectedCrossing}
+        response={crossingResponses[selectedCrossing.intersection?.id ?? '']}
+        count={crossingCounts[selectedCrossing.intersection?.id ?? '']} now={signalNow}
+        onClose={() => setCrossingSelection(null)} />}
+      {!selected && !selectedCrossing && !routeOpen && !guiding && <Pressable accessibilityRole="button" accessibilityLabel="내 현위치로 지도 이동"
         accessibilityState={{ disabled: locating, busy: locating }} disabled={locating}
         onPress={() => void moveToCurrentLocation()}
         style={({ pressed }) => [ui.card, ui.floating, styles.locateButton,
@@ -383,6 +520,11 @@ function WalkMap() {
         {locating ? <ActivityIndicator color={color.route} /> : <LocateIcon size={26} color={color.route} />}
       </Pressable>}
       {settingsOpen && <MapSettings showMapDetails={showMapDetails} onClose={() => setSettingsOpen(false)}
+        preferences={preferences} preferencesError={preferencesError} onChangePreferences={updatePreferences}
+        testModeEnabled={testModeEnabled} onChangeTestMode={value => {
+          setTestModeEnabled(value);
+          if (!value && testing) setSimulation(false);
+        }}
         onChangeMapDetails={value => {
           setShowMapDetails(value);
           if (!value) setSelected(null);

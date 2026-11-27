@@ -1,9 +1,10 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crossingMatch, crossingSideNames, type RouteCrossing } from './routeCrossings';
+import { crossingDirection, crossingMatch, crossingSideNames, type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { isInvalidSignalData, unknownReason } from './signalTiming';
 import { color, radius, type, ui } from './uiTheme';
+import { cycleSignal, type SignalCycle } from './signalCycles';
 
 export function crossingLabel(crossing: RouteCrossing, response: CrossingResponse | undefined, now: number, count?: number) {
   if (!crossing.intersection) return '신호 연결 미확인';
@@ -24,20 +25,28 @@ export function crossingLabel(crossing: RouteCrossing, response: CrossingRespons
   return `${source}${crossingSideNames[signal.direction]}측 횡단보도 · ${signal.status === 'green' ? '녹색' : '적색'}${duration}`;
 }
 
-export function CrossingSignals({ crossings, responses, counts, now, onSelect }: {
+export function CrossingSignals({ crossings, responses, counts, cycles, now, onSelect }: {
   crossings: RouteCrossing[]; responses: Record<string, CrossingResponse>; counts: Record<string, number>;
+  cycles: Record<string, SignalCycle>;
   now: number; onSelect: (crossing: RouteCrossing) => void;
 }) {
   return <View style={styles.panel}>
     <Text style={styles.note}>경로 횡단보도 · 자동 매칭(미검증)</Text>
     {!crossings.length ? <Text style={styles.note}>이 경로에서 보행등이 확인된 횡단보도가 없습니다.</Text> :
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        {crossings.map((crossing, index) => <Pressable key={crossing.key} accessibilityRole="button"
+        {crossings.map((crossing, index) => {
+          const id = crossing.intersection?.id ?? '';
+          const direction = crossingDirection(crossing, responses[id]?.data, counts[id]);
+          const predicted = direction ? cycleSignal(cycles[id + ':' + direction], now) : null;
+          return <Pressable key={crossing.key} accessibilityRole="button"
           style={({ pressed }) => [styles.card, pressed && ui.pressed]}
           onPress={() => onSelect(crossing)}>
           <Text numberOfLines={1} style={styles.name}>{index + 1}. {crossing.facilityName || crossing.intersection?.name || '횡단보도'}</Text>
-          <Text style={styles.value}>{crossingLabel(crossing, responses[crossing.intersection?.id ?? ''], now, counts[crossing.intersection?.id ?? ''])}</Text>
-        </Pressable>)}
+          <Text style={styles.value}>{predicted && direction
+            ? crossingSideNames[direction] + '측 · 주기 예측 · ' + (predicted.status === 'green' ? '녹색 ' : '적색 ')
+              + Math.ceil(predicted.remaining) + '초'
+            : crossingLabel(crossing, responses[id], now, counts[id])}</Text>
+        </Pressable>; })}
       </ScrollView>}
   </View>;
 }

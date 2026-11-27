@@ -9,7 +9,7 @@ const locationWaitMs = 15000;
 const trackingError = '위치 추적을 시작하지 못했습니다. 안내를 다시 시작해 주세요.';
 const waitingError = '안내에 쓸 수 있는 GPS 위치를 아직 받지 못했습니다. 신호가 잘 잡히는 곳에서 잠시 기다려 주세요.';
 
-export function useForegroundWalk() {
+export function useForegroundWalk(enabled = true) {
   const [samples, setSamples] = useState<Fix[]>([]);
   const [receivedAt, setReceivedAt] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +26,7 @@ export function useForegroundWalk() {
     return () => sub.remove();
   }, []);
   useEffect(() => {
-    if (!foreground) return;
+    if (!foreground || !enabled) return;
     let active = true;
     const canPollLocation = Platform.OS === 'android';
     let watcher: Location.LocationSubscription | undefined;
@@ -53,7 +53,7 @@ export function useForegroundWalk() {
       lastUsableAt = now;
       setReceivedAt(now);
       setError(null);
-      setSamples(previous => [...previous.filter(p => p.timestamp < fix.timestamp && fix.timestamp - p.timestamp <= 10000), fix].slice(-10));
+      setSamples(previous => [...previous.filter(p => p.timestamp < fix.timestamp && fix.timestamp - p.timestamp <= 65000), fix].slice(-70));
     }
 
     function checkLocation() {
@@ -103,6 +103,6 @@ export function useForegroundWalk() {
       clearInterval(timer);
       watcher?.remove();
     };
-  }, [foreground]);
+  }, [foreground, enabled]);
   return { samples, receivedAt, error, foreground };
 }

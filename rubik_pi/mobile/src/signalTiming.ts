@@ -1,4 +1,4 @@
-export type Signal = { direction: string; status: string; remaining_seconds: number | null; raw_state?: string | null };
+export type Signal = { direction: string; status: string; remaining_seconds: number | null; invalid_time?: boolean; raw_state?: string | null };
 export type Snapshot = {
   id: string; mock: boolean; fresh: boolean; data_age_seconds: number | null;
   max_age_seconds: number; signals: Signal[];
@@ -7,10 +7,11 @@ export type Snapshot = {
 export function isInvalidSignalData(signal: Signal, data: Snapshot) {
   // A direction missing from this response is unavailable, not malformed.
   if (!data.signals.some(s => s.direction === signal.direction)) return false;
+  if (signal.invalid_time) return true;
   const age = data.data_age_seconds;
   if (age === null || !Number.isFinite(age) || age < 0) return true;
   if (signal.remaining_seconds !== null &&
-      (!Number.isFinite(signal.remaining_seconds) || signal.remaining_seconds < 0)) return true;
+      (!Number.isFinite(signal.remaining_seconds) || signal.remaining_seconds < 0 || signal.remaining_seconds > 600)) return true;
   // Missing state values mean no information; unexpected nonempty values are invalid.
   return signal.raw_state != null && signal.raw_state !== "" &&
     signal.raw_state !== "protected-Movement-Allowed" && signal.raw_state !== "stop-And-Remain" &&

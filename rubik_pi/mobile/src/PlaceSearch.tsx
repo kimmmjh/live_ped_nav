@@ -1,11 +1,12 @@
 import { baseUrl, fetchSignalApi } from './signalApi';
 import React, { useEffect, useEffectEvent, useRef, useState } from "react";
-import { BackHandler, InputAccessoryView, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, BackHandler, InputAccessoryView, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { currentLocationPlace } from "./currentLocation";
 import { ActionButton } from "./ActionButton";
 import { LocateIcon, PinIcon } from "./Icons";
 import { forgetPlace, loadRecentPlaces, rememberPlace } from "./recentPlaces";
+import { routeHistoryKey, type RouteHistoryEntry } from "./routeHistory";
 import { color, radius, type, ui } from "./uiTheme";
 
 export type Place = { name: string; address: string; latitude: number; longitude: number };
@@ -14,7 +15,13 @@ export const endpointName = { origin: "출발지", destination: "도착지" } as
 
 // Expanded route planner opened from the "길 찾기" bar. Each endpoint row opens place search,
 // recent places, "내 위치" or "지도에서 선택".
-export function PlaceSearch({ origin, destination, originPending, initialTarget, onSelect, onSwap, onClear, onClose, onPickOnMap }: {
+export function PlaceSearch({
+  origin, destination, originPending, initialTarget, onSelect, onSwap, onClear, onClose, onPickOnMap,
+  history, onClearHistory, onHistorySelect,
+}: {
+  history: RouteHistoryEntry[];
+  onClearHistory: () => void;
+  onHistorySelect: (entry: RouteHistoryEntry) => void;
   origin: Place | null; destination: Place | null;
   originPending: boolean; // the current location is being filled in as the origin
   initialTarget: Endpoint | null;
@@ -172,6 +179,22 @@ export function PlaceSearch({ origin, destination, originPending, initialTarget,
           onPress={() => chooseResult(target, place)}>
           <Text style={styles.name}>{place.name}</Text><Text style={styles.address}>{place.address}</Text>
         </Pressable>)}
+        {!results.length && !query.trim() && !loading && history.length > 0 && <>
+          <View style={styles.historyHeader}>
+            <Text style={styles.sectionTitle}>최근 경로</Text>
+            <ActionButton variant="ghost" label="기록 삭제" accessibilityLabel="최근 경로 기록 모두 삭제"
+              onPress={() => Alert.alert('최근 경로 기록 삭제', '저장된 경로 기록을 모두 삭제할까요?', [
+                { text: '취소', style: 'cancel' },
+                { text: '삭제', style: 'destructive', onPress: onClearHistory },
+              ])} />
+          </View>
+          {history.map(entry => <Pressable key={routeHistoryKey(entry)} accessibilityRole="button"
+            accessibilityLabel={entry.origin.name + '에서 ' + entry.destination.name + '까지 경로 검색'}
+            onPress={() => { Keyboard.dismiss(); onHistorySelect(entry); }}
+            style={({ pressed }) => [styles.result, pressed && ui.pressed]}>
+            <Text numberOfLines={2} style={styles.name}>{entry.origin.name} → {entry.destination.name}</Text>
+          </Pressable>)}
+        </>}
         {!results.length && !query.trim() && !loading && recent.length > 0 && <>
           <Text style={styles.sectionTitle}>최근 장소</Text>
           {recent.map(place => <View key={`${place.name}:${place.latitude}:${place.longitude}`} style={styles.recentRow}>
@@ -223,6 +246,7 @@ const styles = StyleSheet.create({
   shortcutText: { ...type.label, color: color.accent },
   sectionTitle: { ...type.note, fontWeight: "500", marginTop: 10, marginBottom: 2, paddingHorizontal: 8 },
   recentRow: { flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.border },
+  historyHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   recentPlace: { flex: 1, minWidth: 0, minHeight: 48, paddingVertical: 8, paddingHorizontal: 8, borderRadius: radius.control },
   recentRemove: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
   recentRemoveText: { fontSize: 20, color: color.muted },
