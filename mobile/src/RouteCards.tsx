@@ -29,13 +29,13 @@ export function RouteCards({ routes, selectedIndex, onSelect, signalPositions, n
         if (!event.nativeEvent.velocity?.x) selectOffset(event.nativeEvent.contentOffset.x);
       }}>
       {routes.map((route, index) => <Pressable key={index} accessibilityRole="button"
-        accessibilityLabel={`경로 ${index + 1}, ${route.strategy_labels?.join(", ") ?? ""}, ${Math.round(route.distance_m)}미터`}
+        accessibilityLabel={`경로 ${index + 1}, ${route.recommended ? "추천, " : ""}${route.strategy_labels?.join(", ") ?? ""}, ${Math.round(route.distance_m)}미터`}
         accessibilityState={{ selected: selectedIndex === index }}
         onPress={() => { onSelect(index); scroll.current?.scrollTo({ x: index * stride, animated: true }); }}
         style={[styles.card, { width: cardWidth, marginRight: index < routes.length - 1 ? 12 : 0 },
           selectedIndex === index && styles.active]}>
         <Text style={styles.label} numberOfLines={1}>{route.strategies?.length
-          ? route.strategies.map(strategy => ({distance:'최단 거리', turns:'최소 회전', crossings:'횡단↓', gentle:'경사↓'})[strategy]).join(' · ')
+          ? [...route.strategies].sort((a,b)=>a==='recommended'?-1:b==='recommended'?1:0).map(strategy => ({distance:'최단 거리', turns:'최소 회전', crossings:'최소 횡단보도', gentle:'최소 경사', recommended:'추천'})[strategy]).join(' · ')
           : `경로 ${index + 1}`}</Text>
         <Text style={styles.distance}>{route.distance_m >= 1000 ? `${(route.distance_m / 1000).toFixed(2)} km` : `${Math.round(route.distance_m)} m`}</Text>
         <RouteSlopeProfile elevation={route.elevation} signals={signalPositions[index]} />

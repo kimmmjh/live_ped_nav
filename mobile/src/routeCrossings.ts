@@ -6,9 +6,9 @@ import { meters, projectProgress, type Coord } from './walkingGuidance';
 export const directionNames: Record<string, string> = { nt: '북', ne: '북동', et: '동', se: '남동', st: '남', sw: '남서', wt: '서', nw: '북서' };
 const directions = Object.keys(directionNames);
 // Facility points must lie on the selected route, allowing a small coordinate tolerance.
-export const facilityPassToleranceMeters = 3;
+export const facilityPassToleranceMeters = 5;
 export type RouteCrossing = {
-  key: string; coordinates: Coord[]; center: Coord; along: number; endAlong: number;
+  crossingLengthMeters?: number; key: string; coordinates: Coord[]; center: Coord; along: number; endAlong: number;
   source?: 'facility_candidate'; facilityName?: string; hasSignal?: boolean; candidateCount?: number; signalFacilityCount?: number;
   intersection?: Intersection; direction?: string;
 };
@@ -81,10 +81,10 @@ export function routeCrossings(route: WalkingRoute | undefined, catalog: Interse
     const a = line[0], b = line.at(-1)!;
     const center: Coord = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const facility = (route.crosswalk_candidates ?? []).filter(p =>
-      projectProgress([p.longitude, p.latitude], line).gap <= 3
+      projectProgress([p.longitude, p.latitude], line).gap <= facilityPassToleranceMeters
     ).sort((x, y) => meters(center, [x.longitude, x.latitude]) - meters(center, [y.longitude, y.latitude]))[0];
     const intersection = matchIntersection(center, catalog, facility?.intersection_name);
-    return { key: `crossing-${index}`, coordinates: line, center, hasSignal: facility?.has_signal === 1,
+    return { crossingLengthMeters: line.slice(1).reduce((sum,p,i)=>sum+meters(line[i],p),0), key: `crossing-${index}`, coordinates: line, center, hasSignal: facility?.has_signal === 1,
       signalFacilityCount: facility?.signal_facility_count,
       along: projectProgress(a, route.coordinates).along, endAlong: projectProgress(b, route.coordinates).along, intersection,
       direction: intersection ? clockwiseDirection(line, [intersection.longitude, intersection.latitude]) : undefined };
@@ -167,6 +167,8 @@ export function groupSignalCrossings(crossings: RouteCrossing[], responses: Reco
     else groups.push({ direction, items: [crossing] });
   }
   return groups.map(({ items }) => ({ ...items[0],
+    // Only a single tagged crossing has a usable full extent; facility tangents are not lengths.
+    crossingLengthMeters: items.length===1 ? items[0].crossingLengthMeters : undefined,
     endAlong: Math.max(...items.map(item => item.endAlong)),
     candidateCount: items.reduce((sum, item) => sum + (item.candidateCount ?? 1), 0),
   }));

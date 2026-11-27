@@ -10,7 +10,7 @@ import threading
 import time
 from functools import lru_cache
 from itertools import count as sequence
-from .route_costs import RouteObjective, ObjectiveUnavailable, STRATEGIES, LABELS
+from .route_costs import RouteObjective, ObjectiveUnavailable, STRATEGIES, LABELS, BASE_WALK_SPEED
 
 DEFAULT_DB = Path(__file__).resolve().parents[1] / 'mobile/assets/walk_network_seoul_v2.db'
 # Local metric approximation for Seoul, used only for projecting onto a polyline.
@@ -81,7 +81,7 @@ class WalkingGraph:
                 self.signal_facility_counts = dict(db.execute(
                     'SELECT tgis_intersection_id, COUNT(*) FROM crosswalk_facilities WHERE has_signal=1 GROUP BY tgis_intersection_id'))
                 for road_id, fraction, facility_id in db.execute(
-                        'SELECT road_id,fraction,facility_id FROM crosswalk_road_candidates WHERE distance_m<=3'):
+                        'SELECT road_id,fraction,facility_id FROM crosswalk_road_candidates WHERE distance_m<=5'):
                     self.crossing_positions[road_id].append((fraction, facility_id))
             for identity, u, v, length, crosswalk, raw in db.execute(
                     'SELECT id,bgng_lnkg_id,end_lnkg_id,lnkg_len,crswk,coordinates FROM roads'):
@@ -136,7 +136,7 @@ class WalkingGraph:
             extra[-1].append((-2, cost, start['link_id'], start['fraction'], end['fraction']))
         # Incoming directed segment is part of the state for turn/crossing costs.
         objective = objective or RouteObjective(self, 'distance')
-        expanded = objective.strategy in ('turns', 'crossings')
+        expanded = objective.strategy in ('turns', 'crossings', 'recommended')
         initial = (-1, None)
         costs, previous, serial = {initial: 0.0}, {}, sequence()
         queue = [(0.0, next(serial), initial)]
@@ -152,7 +152,7 @@ class WalkingGraph:
                 break
             for neighbor, weight, identity, a, b in (*self.adjacency.get(node, ()), *extra.get(node, ())):
                 if neighbor == -1: continue
-                base = cost + weight * penalties.get(identity, 1.0)
+                base = cost + objective.distance_cost(weight) * penalties.get(identity, 1.0)
                 if base > upper_bound + 1e-7: continue
                 total = base + objective.extra_cost(incoming, identity, a, b)
                 if total > upper_bound + 1e-7: continue
@@ -169,9 +169,12 @@ class WalkingGraph:
             parent, identity, a, b = previous[state]
             steps.append((identity, a, b))
             state = parent
+        return self.materialize(list(reversed(steps)), start, end)
+
+    def materialize(self, steps, start, end):
         coords, links, crosswalks = [], [], []
         actual_distance = 0.0
-        for identity, a, b in reversed(steps):
+        for identity, a, b in steps:
             if abs(a - b) < 1e-12:
                 continue
             edge = self.edges[identity]
@@ -223,51 +226,35 @@ class WalkingGraph:
             along += abs(b - a) * full_length
         return sorted(candidates.values(), key=lambda item: item['along_m'])
 
-    def alternatives(self, origin, destination, count=4, terrain=None):
+    def alternatives(self, origin, destination, count=4, terrain=None, preferences=None):
         self.alternative_notes = []
         first = self.route(origin, destination)
         first['strategies'] = ['distance']
         first['strategy_labels'] = [LABELS['distance']]
         routes = [first]
-        if first['distance_m'] == 0: return routes
-        def signature(route):
-            return tuple((p['id'], round(p['from_fraction'],9), round(p['to_fraction'],9)) for p in route['links'])
-        # Fraction-aware overlap avoids treating different partial uses of an edge as identical.
-        def overlap(left, right):
-            intervals = defaultdict(list)
-            for link in right['links']:
-                intervals[link['id']].append(sorted((link['from_fraction'],link['to_fraction'])))
-            shared = 0.0
-            for link in left['links']:
-                lo,hi = sorted((link['from_fraction'],link['to_fraction']))
-                spans = sorted((max(lo,a),min(hi,b)) for a,b in intervals[link['id']] if max(lo,a)<min(hi,b))
-                end = lo
-                for a,b in spans:
-                    shared += max(0,b-max(a,end))*self.edges[link['id']][2]
-                    end = max(end,b)
-            return shared/max(left['distance_m'],right['distance_m'],1)
-        for strategy in STRATEGIES[1:count]:
-            objective = RouteObjective(self, strategy, terrain, time.monotonic()+(8 if strategy=='gentle' else 4))
+        if first['distance_m'] == 0:
+            return [{**first, 'strategies': [strategy], 'strategy_labels': [LABELS[strategy]],
+                     'recommended': strategy == 'recommended',
+                     **({'recommendation_cost_seconds': 0} if strategy == 'recommended' else {})}
+                    for strategy in ('recommended', 'distance') + STRATEGIES[1:min(count,4)]]
+        search_deadline = time.monotonic() + 18
+        for strategy in ('recommended',) + STRATEGIES[1:min(count,4)]:
+            objective = RouteObjective(self, strategy, terrain, min(search_deadline, time.monotonic()+(8 if strategy in ('gentle','recommended') else 4)), preferences=preferences)
             try:
                 bound = objective.score(first)
                 candidate = self.route(origin, destination, objective=objective, upper_bound=bound)
+                recommendation_score = objective.score(candidate)/BASE_WALK_SPEED if strategy == 'recommended' else None
             except (ObjectiveUnavailable, RouteError) as error:
                 self.alternative_notes.append(f'{LABELS[strategy]}: {error}')
                 continue
-            identical = next((old for old in routes if signature(old)==signature(candidate)),None)
-            if identical:
-                identical['strategies'].append(strategy)
-                identical['strategy_labels'].append(LABELS[strategy])
-                continue
-            if candidate['distance_m'] > first['distance_m']*1.8+100:
-                self.alternative_notes.append(f'{LABELS[strategy]}: 우회 거리가 커서 제외했습니다.')
-                continue
-            if any(overlap(candidate, old)>0.85 for old in routes):
-                self.alternative_notes.append(f'{LABELS[strategy]}: 기존 경로와 대부분 겹쳐 제외했습니다.')
-                continue
             candidate['strategies'] = [strategy]
             candidate['strategy_labels'] = [LABELS[strategy]]
-            routes.append(candidate)
+            if strategy == 'recommended':
+                candidate['recommended'] = True
+                candidate['recommendation_cost_seconds'] = recommendation_score
+                routes.insert(0,candidate)
+            else:
+                routes.append(candidate)
         return routes
 
 
@@ -278,8 +265,28 @@ class RouteService:
         self.path, self.graph = path, None
         self.lock = threading.Lock()
 
+    def crossing_options(self, payload):
+        if not self.lock.acquire(blocking=False):
+            return 503, {'error': '다른 경로를 계산 중입니다.'}
+        try:
+            if self.graph is None: self.graph = WalkingGraph(self.path)
+            from .crossing_options import crossing_options
+            choices=crossing_options(self.graph,payload)
+            from .elevation import attach_profiles
+            attach_profiles([choice['alternative'] for choice in choices],self.terrain)
+            return 200, {'choices': choices}
+        except (ValueError, KeyError, TypeError, RouteError):
+            return 400, {'error': '횡단 순서를 비교할 경로가 올바르지 않습니다.'}
+        except (OSError, sqlite3.Error):
+            return 503, {'error': '보행로 데이터를 읽을 수 없습니다.'}
+        finally:
+            self.lock.release()
+
     def get(self, params):
         try:
+            preferences = {key: params.get('prefer_' + key, ['normal'])[0] for key in ('slope', 'crossings', 'turns')}
+            if any(value not in ('low', 'normal', 'high') for value in preferences.values()):
+                raise ValueError('Invalid route preferences')
             values = [float(params[key][0]) for key in ('origin_lon', 'origin_lat', 'destination_lon', 'destination_lat')]
             if not all(math.isfinite(v) and abs(v) <= (180 if i % 2 == 0 else 90) for i, v in enumerate(values)):
                 raise ValueError('Invalid coordinate')
@@ -290,7 +297,7 @@ class RouteService:
         try:
             if self.graph is None:
                 self.graph = WalkingGraph(self.path)
-            routes = self.graph.alternatives(values[:2], values[2:], terrain=self.terrain)
+            routes = self.graph.alternatives(values[:2], values[2:], terrain=self.terrain, preferences=preferences)
             from .elevation import attach_profiles
             attach_profiles(routes, self.terrain)
             return 200, {**routes[0], 'routes': routes, 'route_notes': self.graph.alternative_notes}

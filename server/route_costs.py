@@ -2,8 +2,10 @@
 import math
 import time
 
-STRATEGIES = ('distance', 'turns', 'crossings', 'gentle')
-LABELS = {'distance': '최단 거리', 'turns': '최소 회전', 'crossings': '횡단보도 적게', 'gentle': '완만한 경로'}
+STRATEGIES = ('distance', 'turns', 'crossings', 'gentle', 'recommended')
+LABELS = {'recommended': '추천', 'distance': '최단 거리', 'turns': '최소 회전', 'crossings': '최소 횡단보도', 'gentle': '최소 경사'}
+BASE_WALK_SPEED = 1.3  # m/s; convert recommendation seconds to distance-equivalent costs.
+RECOMMENDED_DISTANCE_DIVISOR = 1.0
 TURN_COST = 30.0
 CROSSING_COST = 80.0
 TURN_ANGLE = 45.0
@@ -26,10 +28,12 @@ def vectors(coords):
 
 
 class RouteObjective:
-    def __init__(self, graph, strategy, terrain=None, deadline=math.inf):
+    def __init__(self, graph, strategy, terrain=None, deadline=math.inf, preferences=None):
         if strategy not in STRATEGIES:
             raise ValueError('Unknown route strategy')
         self.graph, self.strategy, self.terrain, self.deadline = graph, strategy, terrain, deadline
+        levels = preferences or {}
+        self.weights = {key: {"low": 0.7, "normal": 1.0, "high": 1.3}[levels.get(key, "normal")] for key in ("slope", "crossings", "turns")}
         self.cache, self.heights = {}, {}
 
     def features(self, identity, a, b):
@@ -61,7 +65,7 @@ class RouteObjective:
                 if not math.isfinite(value): raise ValueError('Invalid height')
                 self.heights[key] = value
             except (OSError, ValueError, ImportError) as error:
-                raise ObjectiveUnavailable('고도 데이터 조회 실패로 완만한 경로를 계산하지 못했습니다.') from error
+                raise ObjectiveUnavailable('고도 데이터 조회 실패로 경사 비용을 계산하지 못했습니다.') from error
         return self.heights[key]
 
     def slope_cost(self, identity, a, b):
@@ -77,8 +81,13 @@ class RouteObjective:
             step = total/count
             # 10m equivalent cost per vertical meter climbed, plus 20 per meter
             # of height change beyond 8% (both uphill and downhill).
-            self.cache[key] = sum(10*max(0, y-x) + 20*max(0, abs(y-x)-step*0.08)
-                                  for x,y in zip(heights, heights[1:]))
+            if self.strategy == 'recommended':
+                # Multiply seconds by the base walking speed to match the search's distance base cost.
+                self.cache[key] = sum(BASE_WALK_SPEED * (5*max(0,y-x) + (0.5*step if abs(y-x)/step > 0.08 else 0))
+                                      for x,y in zip(heights, heights[1:]))
+            else:
+                self.cache[key] = sum(10*max(0, y-x) + 20*max(0, abs(y-x)-step*0.08)
+                                      for x,y in zip(heights, heights[1:]))
         return self.cache[key]
 
     def extra_cost(self, incoming, identity, a, b):
@@ -90,12 +99,19 @@ class RouteObjective:
         prior = self.features(*incoming) if incoming else (None, None, 0, set())
         if self.strategy == 'turns':
             return TURN_COST * (internal + (angle(prior[1], head) >= TURN_ANGLE))
+        if self.strategy == 'recommended':
+            return (self.weights["slope"] * self.slope_cost(identity,a,b)
+                    + self.weights["crossings"] * BASE_WALK_SPEED * 5*len(facilities-prior[3])
+                    + self.weights["turns"] * BASE_WALK_SPEED * 2*(internal + (angle(prior[1], head) >= TURN_ANGLE)))
         return CROSSING_COST * len(facilities-prior[3])
+
+    def distance_cost(self, meters):
+        return meters / RECOMMENDED_DISTANCE_DIVISOR if self.strategy == 'recommended' else meters
 
     def score(self, route):
         score, previous = 0.0, None
         for link in route['links']:
             identity, a, b = link['id'], link['from_fraction'], link['to_fraction']
-            score += abs(a-b)*self.graph.edges[identity][2] + self.extra_cost(previous, identity, a, b)
+            score += self.distance_cost(abs(a-b)*self.graph.edges[identity][2]) + self.extra_cost(previous, identity, a, b)
             if abs(a-b) > 1e-12: previous = (identity, a, b)
         return score

@@ -1,3 +1,4 @@
+import type { RoutePreferences } from './routePreferences';
 import { useEffect, useState } from "react";
 import { fetchWalkingRoutes } from "./routesApi";
 import type { Place } from "./PlaceSearch";
@@ -5,7 +6,9 @@ import type { Place } from "./PlaceSearch";
 import type { RouteElevation } from "./routeSlope";
 
 export type WalkingRoute = {
-  strategies?: ("distance" | "turns" | "crossings" | "gentle")[];
+  links?: {id:number;from_fraction:number;to_fraction:number;crswk:number}[];
+  recommended?: boolean;
+  strategies?: ("distance" | "turns" | "crossings" | "gentle" | "recommended")[];
   strategy_labels?: string[];
   elevation?: RouteElevation;
   crosswalk_candidates?: { id: string; intersection_name: string; has_signal: number; longitude: number; latitude: number;
@@ -18,10 +21,10 @@ export type WalkingRoute = {
 };
 
 
-export function useWalkingRoute(origin: Place | null, destination: Place | null) {
+export function useWalkingRoute(origin: Place | null, destination: Place | null, preferences: RoutePreferences) {
   const [attempt, setAttempt] = useState(0);
   const key = origin && destination
-    ? `${origin.longitude},${origin.latitude},${destination.longitude},${destination.latitude},${attempt}` : "";
+    ? `${origin.longitude},${origin.latitude},${destination.longitude},${destination.latitude},${attempt},${preferences.slope},${preferences.crossings},${preferences.turns}` : "";
   const [response, setResponse] = useState<{ key: string; routes?: WalkingRoute[]; notes?: string[]; error?: string } | null>(null);
   useEffect(() => {
     if (!key) return;
@@ -30,8 +33,10 @@ export function useWalkingRoute(origin: Place | null, destination: Place | null)
     const timeout = setTimeout(() => controller.abort(), 30000);
     async function load() {
       try {
-        const [longitude, latitude, destinationLongitude, destinationLatitude] = key.split(",").map(Number);
-        const data = await fetchWalkingRoutes({longitude,latitude}, {longitude:destinationLongitude,latitude:destinationLatitude}, controller.signal);
+        const fields = key.split(",");
+        const [longitude, latitude, destinationLongitude, destinationLatitude] = fields.slice(0,4).map(Number);
+        const requestPreferences = { slope: fields[5], crossings: fields[6], turns: fields[7] } as RoutePreferences;
+        const data = await fetchWalkingRoutes({longitude,latitude}, {longitude:destinationLongitude,latitude:destinationLatitude}, controller.signal, requestPreferences);
         if (active) setResponse({ key, routes:data.routes, notes:data.notes });
       } catch (error) {
         if (active) setResponse({ key, error: controller.signal.aborted ? "경로 요청 시간이 초과됐습니다." :

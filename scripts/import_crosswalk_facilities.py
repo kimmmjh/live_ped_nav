@@ -21,7 +21,7 @@ from server.routing import DEFAULT_DB, X_SCALE, Y_SCALE, project
 
 NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 FIELDS = ['자치구', '횡단보도관리번호', '교차로관리번호', '횡단보도종류', '보행등유무', '교차로명', 'X좌표', 'Y좌표']
-RADIUS = 3.0
+RADIUS = 5.0
 MAX_CANDIDATES = 3
 CRS_REFERENCE = 'https://data.seoul.go.kr/dataList/OA-15554/S/1/datasetView.do'
 

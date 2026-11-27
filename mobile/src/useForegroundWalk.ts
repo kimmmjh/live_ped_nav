@@ -27,7 +27,7 @@ export function useForegroundWalk(enabled = true) {
       lastTimestamp = fix.timestamp;
       setPublishedAt(Date.now());
       setError(null);
-      setSamples(previous => [...previous.filter(p => p.timestamp < fix.timestamp && fix.timestamp - p.timestamp <= 10000), fix].slice(-10));
+      setSamples(previous => [...previous.filter(p => p.timestamp < fix.timestamp && fix.timestamp - p.timestamp <= 65000), fix].slice(-70));
     };
     // iOS chooses sensor cadence; publish the latest real fix once each second.
     // Never manufacture new timestamps when the sensor has not produced a fix.

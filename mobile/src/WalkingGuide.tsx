@@ -1,19 +1,24 @@
+import { usePaceNotice } from './PaceNotice';
+import type { RoutePreferences } from './routePreferences';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View, ScrollView } from 'react-native';
 import { useForegroundWalk } from './useForegroundWalk';
-import { formatEstimatedWait, estimateWait, smoothSpeed, usableFix, meters, type Fix, type Coord } from './walkingGuidance';
-import { crossingDirection, type RouteCrossing } from './routeCrossings';
+import { recentWalkSpeed, usableFix, meters, type Fix, type Coord } from './walkingGuidance';
+import { type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
-import { crossingLabel } from './CrossingSignals';
 import type { WalkingRoute } from './useWalkingRoute';
 import type { Place } from './PlaceSearch';
 import { arrivalState, buildManeuvers, formatDistance, navigationProgress, needsReroute, nextManeuver, remainingMinutes, trackDeviation, type Deviation } from './navigation';
+import { CrossingChoiceGuide } from './CrossingChoiceGuide';
+import type { CrossingChoice } from './crossingChoices';
+import { NavigationSignals } from './NavigationSignals';
 import { SignalCycleDebug } from './SignalCycleDebug';
 import { useSimulatedWalk } from './useSimulatedWalk';
-import { cycleWait, type SignalCycle } from './signalCycles';
+import { type SignalCycle } from './signalCycles';
 import { useNavigationReroute } from './useNavigationReroute';
 
-export function WalkingGuide({ route, destination, strategy, crossings, responses, counts, following, hidden, onStop, onPosition, onRoute, onFollow, onOverview, signalCycles, testModeEnabled, testing, onTesting, picking, onPicking, placed }: {
+export function WalkingGuide({ preferences, route, destination, strategy, crossings, responses, counts, following, hidden, onStop, onPosition, onRoute, onFollow, onOverview, choices, collectionCrossings, choiceError, signalCycles, testModeEnabled, testing, onTesting, picking, onPicking, placed }: {
+  preferences:RoutePreferences; choices:CrossingChoice[]; collectionCrossings:RouteCrossing[]; choiceError?:string;
   signalCycles:Record<string,SignalCycle>; testModeEnabled:boolean; testing:boolean; onTesting:(value:boolean)=>void; picking:boolean; onPicking:(value:boolean)=>void; placed:{point:Coord;id:number}|null;
   route: WalkingRoute; destination: Place; strategy?: string; crossings: RouteCrossing[];
   responses: Record<string,CrossingResponse>; counts: Record<string,number>; following: boolean; hidden: boolean;
@@ -33,7 +38,7 @@ export function WalkingGuide({ route, destination, strategy, crossings, response
     setTestContext({revision:simulation.revision,point:placed?.id});setArrived(false);setCursor(null);
   }
   const arrivalSamples=useRef({timestamp:0,count:0});
-  const {reroute,loading:rerouting,error:rerouteError}=useNavigationReroute(foreground&&!arrived,destination,strategy,onRoute);
+  const {reroute,loading:rerouting,error:rerouteError}=useNavigationReroute(foreground&&!arrived,destination,strategy,onRoute,preferences);
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(timer);},[]);
   useEffect(()=>{arrivalSamples.current={timestamp:0,count:0};},[route,simulation.revision,placed?.id]);
   const fix=samples.at(-1)??null;
@@ -49,9 +54,11 @@ export function WalkingGuide({ route, destination, strategy, crossings, response
   const along=onPath?progress.along:null;
   const remaining=progress?Math.max(0,progress.total-progress.along):null;
   const arrival=valid&&onPath&&remaining!==null?arrivalState(fix,remaining,progress.gap,[destination.longitude,destination.latitude]):'walking';
+  const recent=recentWalkSpeed(samples,Math.max(now,publishedAt));
+  const speed=valid?recent.speed:null;
   useEffect(()=>{
-    onPosition(valid?fix:null,along);
-  },[fix,valid,along,route,onPosition]);
+    onPosition(valid?{...fix,speed}:null,along);
+  },[fix,valid,along,route,onPosition,speed]);
   useEffect(()=>{
     if(!valid){arrivalSamples.current={timestamp:0,count:0};return;}
     if(arrived) return;
@@ -64,20 +71,12 @@ export function WalkingGuide({ route, destination, strategy, crossings, response
   const turns=useMemo(()=>buildManeuvers(route.coordinates),[route]);
   const turn=onPath?nextManeuver(turns,progress.along):undefined;
   const turnDistance=turn&&progress?Math.max(0,turn.along-progress.along):0;
-  const speed=valid?smoothSpeed(samples,Math.max(now,publishedAt)):null;
   const eta=onPath&&remaining!==null?remainingMinutes(remaining,speed):null;
-  const next=onPath&&!arrived?crossings.find(c=>c.endAlong+5>=progress.along):undefined;
-  const signal=next?.intersection?responses[next.intersection.id]:undefined;
-  const nextDistance=next&&progress?Math.max(0,next.along-progress.along):null;
-  const direction=next?crossingDirection(next,signal?.data,counts[next.intersection?.id??'']):undefined;
-  const estimate=signal?.data&&direction&&nextDistance!==null?estimateWait(signal.data,direction,(now-signal.at)/1000,nextDistance,speed):null;
-  const predictedWait=next?.intersection&&direction&&nextDistance!==null&&speed!==null&&speed>=0.3
-    ? cycleWait(signalCycles[`${next.intersection.id}:${direction}`],now,nextDistance/speed):null;
-  const waitSeconds=estimate?.wait??predictedWait;
-  const label=next?crossingLabel(next,signal,now,counts[next.intersection?.id??'']):'';
   const instruction=arrived?'목적지에 도착했어요':error?'현재 위치를 확인할 수 없어요':!foreground?'안내 일시 정지':!valid?'현재 위치 확인 중':rerouting?'현재 위치에서 경로 재탐색 중':!onPath?'경로에서 벗어났어요':arrival==='nearby'?'목적지 인근에 도착했어요':turn?.label??'경로를 따라 이동하세요';
   const icon=arrived?'✓':!valid||!onPath?'◎':turn?.icon??'↑';
   const subtitle=arrived?destination.name:error??(!foreground?'앱으로 돌아오면 안내를 재개합니다.':!valid?'GPS 신호를 기다리고 있어요.':!onPath?`기존 경로까지 약 ${formatDistance(progress?.gap??0)}`:arrival==='nearby'?`도보 경로 끝 · 목적지까지 직선 약 ${formatDistance(meters([fix.longitude,fix.latitude],[destination.longitude,destination.latitude]))}`:`${formatDistance(turnDistance)} ${turn?.kind==='arrival'?'앞 도보 경로 끝':'앞'}`);
+  const paceNotice=usePaceNotice({crossings,responses,counts,along,speed,fix,now,
+    enabled:!hidden&&onPath&&!arrived&&!rerouting&&recent.duration>=10&&!!progress&&progress.gap<=10});
   if(hidden) return null;
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     <View style={styles.banner} accessibilityLiveRegion="polite">
@@ -98,10 +97,11 @@ export function WalkingGuide({ route, destination, strategy, crossings, response
           <Text style={[styles.small,testing&&{color:'#b45309',fontWeight:'700'}]}>{testing?'GPS 테스트 모드':''}</Text>
           <Pressable accessibilityRole="button" onPress={()=>onTesting(!testing)} style={{padding:8}}><Text style={styles.buttonText}>{testing?'실제 GPS로 전환':'GPS 테스트'}</Text></Pressable>
         </View>}
-        {testModeEnabled&&<SignalCycleDebug crossings={crossings} responses={responses} counts={counts} cycles={signalCycles} now={now}/>}
+        {testModeEnabled&&<SignalCycleDebug crossings={collectionCrossings} responses={responses} counts={counts} cycles={signalCycles} now={now}/>}
+        {testModeEnabled&&choiceError&&<Text style={styles.small}>횡단 순서 비교: {choiceError}</Text>}
         {testModeEnabled&&testing&&<ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom:8}} contentContainerStyle={{gap:8}}>
           <Pressable style={styles.testButton} onPress={()=>{onPicking(false);simulation.setPlaying(!simulation.playing);}}><Text>{simulation.playing?'일시정지':'재생'}</Text></Pressable>
-          <Pressable style={styles.testButton} onPress={()=>simulation.setKmh(simulation.kmh===2?4:simulation.kmh===4?6:simulation.kmh===6?10:2)}><Text>{simulation.kmh} km/h</Text></Pressable>
+          <Pressable style={styles.testButton} onPress={()=>simulation.setKmh(simulation.kmh===2?4:simulation.kmh===4?6:simulation.kmh===6?10:2)}><Text>{(simulation.kmh/3.6).toFixed(1)} m/s</Text></Pressable>
           <Pressable style={styles.testButton} onPress={()=>simulation.jump(0)}><Text>처음</Text></Pressable>
           <Pressable style={styles.testButton} onPress={()=>simulation.jump(simulation.along-50)}><Text>−50m</Text></Pressable>
           <Pressable style={styles.testButton} onPress={()=>simulation.jump(simulation.along+50)}><Text>+50m</Text></Pressable>
@@ -113,15 +113,14 @@ export function WalkingGuide({ route, destination, strategy, crossings, response
         <View style={styles.stats}>
           <View><Text style={styles.value}>{arrived?'도착':eta?`${eta.minutes}분`:'—'}</Text><Text style={styles.small}>예상 소요</Text></View>
           <View><Text style={styles.value}>{arrived?'0m':onPath&&remaining!==null?formatDistance(remaining):'—'}</Text><Text style={styles.small}>남은 거리</Text></View>
-          <View><Text style={styles.value}>{speed===null?'—':(speed*3.6).toFixed(1)}</Text><Text style={styles.small}>km/h</Text></View>
+          <View><Text style={styles.value}>{speed===null?'—':speed.toFixed(1)}</Text><Text style={styles.small}>최근 1분 평균 · m/s</Text></View>
         </View>
         {eta?.estimated&&!arrived&&<Text style={styles.small}>평균 보행 속도로 예상한 시간이에요.</Text>}
         {onPath&&progress.total>0&&<View style={styles.track}><View style={[styles.fill,{width:`${Math.min(100,progress.along/progress.total*100)}%`}]} /></View>}
-        {next&&nextDistance!==null&&<View style={styles.signalBox}>
-          <Text style={styles.small} numberOfLines={1}>다음 신호등 · {formatDistance(nextDistance)} · {next.facilityName||next.intersection?.name}</Text>
-          <Text style={[styles.signal,{color:label.includes('녹색')?'#15803d':label.includes('적색')?'#b91c1c':'#475569'}]}>{label}</Text>
-          {waitSeconds!==null&&<Text style={styles.wait}>{waitSeconds===0?'현재 속도로 이동하면 신호 대기 없이 도착 예상':`현재 속도로 이동하면 약 ${formatEstimatedWait(waitSeconds)} 대기 예상`}</Text>}
-        </View>}
+        {paceNotice}
+        {onPath&&!arrived&&<NavigationSignals crossings={crossings} responses={responses} counts={counts}
+          cycles={signalCycles} along={progress.along} speed={speed} now={now}/>}
+        {onPath&&!arrived&&<CrossingChoiceGuide choices={choices} responses={responses} counts={counts} cycles={signalCycles} along={progress.along} speed={speed} now={now} onRoute={onRoute}/>}
         {!!rerouteError&&<Text style={styles.error}>재탐색 실패 · {rerouteError} 기존 경로를 유지합니다.</Text>}
         <View style={styles.actions}>
           {!arrived&&<Pressable accessibilityRole="button" disabled={!valid||rerouting} onPress={()=>{if(valid) void reroute(fix,true);}}

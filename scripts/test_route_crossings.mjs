@@ -52,12 +52,12 @@ assert.equal(routeCrossings({...clusteredRoute,crosswalk_candidates:[...clustere
 console.log('Candidate grouping preserves separate links, intersections and bounded group extents');
 
 const straightRoute = {...facilityRoute,coordinates:[[126.939,37.5702],[126.941,37.5702]]};
-for (const [offset, expected] of [[0,1],[2.9,1],[3.1,0],[10,0]]) {
+for (const [offset, expected] of [[0,1],[2.9,1],[3.1,1],[4.78,1],[4.9,1],[5.1,0],[10,0]]) {
   const sample = {...straightRoute,crosswalk_candidates:[{...base,latitude:base.latitude+offset/111320}]};
   assert.equal(routeCrossings(sample,[]).length,expected,`Facility ${offset}m from route`);
   assert.equal(routeCrossings({...sample,coordinates:[...sample.coordinates].reverse()},[]).length,expected);
 }
-console.log('Facility pass filter accepts points within 3m and rejects nearby sidewalk points');
+console.log('Facility pass filter accepts points within 5m and rejects nearby sidewalk points');
 
 const eastSignal = {signals:[{direction:'et',raw_state:'stop-And-Remain'}]};
 const reversedFacility = routeCrossings({...straightRoute,coordinates:[...straightRoute.coordinates].reverse()},[intersection])[0];
@@ -121,3 +121,19 @@ const input=[duplicate('a',0),remote];
 assert.equal(uniqueSignalMarkers(input,response)[0],input[0]);
 assert.equal(input.length,2,'Display deduplication does not delete guidance passages');
 console.log('Map markers deduplicate by intersection and matched direction without distance limits');
+
+// Real facility/road geometry: Yangji Building (Tdata 245), offset about 4.78m.
+const yangjiLine=[[127.03287330446109,37.509091037481156],[127.03320084696824,37.50918248794929]];
+const yangji=routeCrossings({coordinates:yangjiLine,crosswalks:[],crosswalk_candidates:[{
+  id:'06-0000039979',intersection_name:'양지빌딩앞',has_signal:1,
+  longitude:127.03306583939865,latitude:37.509099290112175,
+  tgis_intersection_id:'6910',signal_facility_count:1,road_id:237401,distance_m:4.777693,
+  along_m:16.328,status:'unverified'
+}]},[{id:'245',name:'양지빌딩앞',longitude:127.0330716,latitude:37.5091027}]);
+assert.equal(yangji.length,1);
+assert.equal(yangji[0].hasSignal,true);
+assert.equal(yangji[0].intersection.id,'245');
+console.log('Yangji Building: actual 4.78m facility offset is included at 5m');
+assert.ok(crossings[0].crossingLengthMeters > 10, 'Tagged full crossing geometry supplies length');
+assert.equal(yangji[0].crossingLengthMeters, undefined, 'Facility direction tangent must never supply crossing length');
+assert.equal(groupSignalCrossings([crossings[0],crossings[0]],{[crossings[0].intersection.id]:{data:eastSignal}})[0].crossingLengthMeters,undefined,'Ambiguous grouped geometry does not provide a length');

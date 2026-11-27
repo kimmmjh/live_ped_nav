@@ -50,6 +50,11 @@ try {
     return {ok:true,json:async()=>({routes:[route]})};
   };
   assert.equal((await fetchWalkingRoutes(fix,fix,controller.signal)).routes.length,1);
+  globalThis.fetch=async url=>{
+    assert.ok(url.includes('prefer_slope=high&prefer_crossings=low&prefer_turns=normal'));
+    return {ok:true,json:async()=>({routes:[route]})};
+  };
+  await fetchWalkingRoutes(fix,fix,controller.signal,{slope:'high',crossings:'low',turns:'normal'});
   for(const payload of [null,{routes:[]},{routes:{}},{routes:[null]},{routes:[{...route,coordinates:[[0,0],[NaN,0]]}]}]) {
     globalThis.fetch=async()=>({ok:true,json:async()=>payload});
     await assert.rejects(()=>fetchWalkingRoutes(fix,fix,controller.signal));

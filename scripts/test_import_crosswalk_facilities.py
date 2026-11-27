@@ -60,10 +60,10 @@ class FacilityImportTests(unittest.TestCase):
         self.assertEqual(reverse[0]['id'],whole[0]['id'])
         self.assertAlmostEqual(reverse[0]['along_m'],whole[0]['along_m'],places=4)
 
-    def test_nearest_three_candidates_within_three_meters(self):
-        # Keep only the nearest three, and exclude all edges beyond 3m.
+    def test_nearest_three_candidates_within_five_meters(self):
+        # Keep only the nearest three, and exclude all edges beyond 5m.
         features = []
-        for identity, offset in enumerate([0, 0.5, 1, 2, 2.9, 3.1, 8, 11], 1):
+        for identity, offset in enumerate([0, 4.78, 4.9, 5.1, 8, 11], 1):
             coords = [[p[0], p[1] + offset / 111320] for p in [self.a, self.b]]
             features.append({'properties': {'lnkg_id': identity, 'bgng_lnkg_id': identity*2,
                 'end_lnkg_id': identity*2+1, 'lnkg_len': 88, 'crswk': 0},
@@ -77,10 +77,10 @@ class FacilityImportTests(unittest.TestCase):
         self.assertEqual(result['candidate_links'], 3)
         with sqlite3.connect(self.db) as db:
             metadata = dict(db.execute('SELECT key,value FROM crosswalk_import_metadata'))
-            self.assertEqual(metadata['candidate_radius_m'], '3.0')
+            self.assertEqual(metadata['candidate_radius_m'], '5.0')
             self.assertEqual(metadata['max_candidates'], '3')
             self.assertEqual(db.execute('SELECT MAX(rank) FROM crosswalk_road_candidates').fetchone()[0], 3)
-            self.assertLessEqual(db.execute('SELECT MAX(distance_m) FROM crosswalk_road_candidates').fetchone()[0], 3)
+            self.assertLessEqual(db.execute('SELECT MAX(distance_m) FROM crosswalk_road_candidates').fetchone()[0], 5)
 
     def test_failure_leaves_database_untouched(self):
         before=self.db.read_bytes()

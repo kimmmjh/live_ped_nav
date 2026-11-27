@@ -112,6 +112,23 @@ class SignalService:
 
 def make_handler(service, places=None, routing=None):
     class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            try:
+                length=int(self.headers.get('Content-Length','0'))
+                if urlsplit(self.path).path!='/crossing-options' or not routing:
+                    code,body=404,{'error':'지원하지 않는 요청입니다.'}
+                elif not 0<length<=1000000:
+                    code,body=413,{'error':'요청 크기가 올바르지 않습니다.'}
+                else:
+                    code,body=routing.crossing_options(json.loads(self.rfile.read(length)))
+            except (ValueError,TypeError):
+                code,body=400,{'error':'요청 형식이 올바르지 않습니다.'}
+            data=json.dumps(body,ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header('Content-Type','application/json; charset=utf-8')
+            self.send_header('Content-Length',str(len(data)))
+            self.end_headers();self.wfile.write(data)
+
         def do_GET(self):
             path = urlsplit(self.path).path
             match = re.fullmatch(r'/signals/(\d+)', path)

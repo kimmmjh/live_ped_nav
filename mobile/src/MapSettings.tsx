@@ -1,8 +1,12 @@
+import type { RoutePreferences, PreferenceLevel } from './routePreferences';
 import React from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { ApiCallCounter } from './ApiCallCounter';
 
-export function MapSettings({ showMapDetails, onChangeMapDetails, testModeEnabled, onChangeTestMode, onClose }: {
+export function MapSettings({ preferences, onChangePreferences, preferencesError, showMapDetails, onChangeMapDetails, testModeEnabled, onChangeTestMode, onClose }: {
+  preferences: RoutePreferences;
+  onChangePreferences: (value: RoutePreferences) => void;
+  preferencesError: string | null;
   showMapDetails: boolean;
   testModeEnabled: boolean;
   onChangeTestMode: (value: boolean) => void;
@@ -36,7 +40,23 @@ export function MapSettings({ showMapDetails, onChangeMapDetails, testModeEnable
             <Switch accessibilityLabel="테스트 모드" value={testModeEnabled} onValueChange={onChangeTestMode}
               trackColor={{ false: '#cbd5e1', true: '#7c3aed' }} />
           </View>
-          <View style={styles.counter}><ApiCallCounter /></View>
+          <View style={styles.counter}>
+            <Text style={styles.label}>추천 경로 선호도</Text>
+            <Text style={styles.note}>변경하면 현재 출발·도착지로 경로를 다시 검색합니다.</Text>
+            {([['slope', '경사 피하기'], ['crossings', '횡단보도 줄이기'], ['turns', '회전 줄이기']] as const).map(([key, label]) => <View key={key} style={{marginTop:16}}>
+              <Text style={styles.label}>{label}</Text>
+              <View style={{flexDirection:'row',gap:8,marginTop:8}}>
+                {([['low','적게'],['normal','보통'],['high','많이']] as [PreferenceLevel,string][]).map(([level,text]) => <Pressable key={level}
+                  accessibilityRole="radio" accessibilityLabel={`${label} ${text}`} accessibilityState={{checked:preferences[key]===level}}
+                  onPress={()=>onChangePreferences({...preferences,[key]:level})}
+                  style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:preferences[key]===level?'#7c3aed':'#f1f5f9'}}>
+                  <Text style={{color:preferences[key]===level?'white':'#475569',fontWeight:'600'}}>{text}</Text>
+                </Pressable>)}
+              </View>
+            </View>)}
+            {preferencesError && <Text style={styles.note}>{preferencesError}</Text>}
+          </View>
+          <View style={[styles.counter,{marginTop:20}]}><ApiCallCounter /></View>
           <View style={styles.counter}>
             <Text style={styles.label}>경사 데이터</Text>
             <Text style={styles.note}>지형 고도 기반 추정치 · Mapzen Terrain Tiles</Text>

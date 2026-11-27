@@ -1,3 +1,4 @@
+import { useRoutePreferences } from "./src/useRoutePreferences";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import { NaverMapView, NaverMapPolylineOverlay, NaverMapMarkerOverlay, type NaverMapViewRef } from "@mj-studio/react-native-naver-map";
@@ -18,6 +19,8 @@ import { useWalkingRoute, type WalkingRoute } from "./src/useWalkingRoute";
 import { routeCrossings, groupSignalCrossings, uniqueSignalMarkers } from "./src/routeCrossings";
 import { useRouteCrossingSignals } from "./src/useRouteCrossingSignals";
 import { routePollingIds } from "./src/signalPolling";
+import { useCrossingChoices } from "./src/useCrossingChoices";
+import { choiceCrossings } from "./src/crossingChoices";
 import { useRouteSignalCycles } from "./src/useRouteSignalCycles";
 import { useCrossingCounts } from "./src/useCrossingCounts";
 import { CrossingSignals } from "./src/CrossingSignals";
@@ -69,6 +72,7 @@ function WalkMap() {
   };
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchVersion, setSearchVersion] = useState(0);
+  const {preferences, update: updatePreferences, error: preferencesError} = useRoutePreferences();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showMapDetails, setShowMapDetails] = useState(false);
   const map = useRef<NaverMapViewRef>(null);
@@ -80,7 +84,7 @@ function WalkMap() {
   const [layer, setLayer] = useState(emptyWalkLayer);
   const [loadError, setLoadError] = useState(false);
   const [selected, setSelected] = useState<Intersection | null>(null);
-  const { routes, notes: routeNotes, requestKey, error: routeError, loading: routeLoading, retry } = useWalkingRoute(submittedEndpoints?.origin ?? null, submittedEndpoints?.destination ?? null);
+  const { routes, notes: routeNotes, requestKey, error: routeError, loading: routeLoading, retry } = useWalkingRoute(submittedEndpoints?.origin ?? null, submittedEndpoints?.destination ?? null, preferences);
   const [routeChoice, setRouteChoice] = useState({ key: "", index: 0 });
   const routeIndex = routeChoice.key === requestKey ? Math.min(routeChoice.index, (routes?.length ?? 1) - 1) : 0;
   const previewRoute = routes?.[routeIndex];
@@ -106,16 +110,18 @@ function WalkMap() {
   const traveled = useMemo(() => guiding && route ? completedRoute(route.coordinates,position?.key===guideKey?position.along:null)
     .map(([longitude,latitude])=>({latitude,longitude})) : [],[guiding,route,position,guideKey]);
   const rawCrossings = useMemo(() => routeCrossings(route, allIntersections).filter(c => c.hasSignal === true), [route]);
-  const {responses:crossingResponses,updatePollingIds}=useRouteCrossingSignals(rawCrossings,guideKey,endedCycleSession!==guideKey);
-  const crossingCounts = useCrossingCounts(rawCrossings);
-  const signalCycles=useRouteSignalCycles(guideKey,endedCycleSession!==guideKey,rawCrossings,crossingResponses,crossingCounts);
+  const choiceResult=useCrossingChoices(route);
+  const collectionCrossings=useMemo(()=>[...rawCrossings,...(choiceResult?.choices??[]).flatMap(choice=>choiceCrossings(choice,allIntersections).flat().map(c=>({...c,along:choice.start_m+c.along,endAlong:choice.end_m})))],[rawCrossings,choiceResult]);
+  const {responses:crossingResponses,updatePollingIds}=useRouteCrossingSignals(collectionCrossings,guideKey,endedCycleSession!==guideKey);
+  const crossingCounts = useCrossingCounts(collectionCrossings);
+  const signalCycles=useRouteSignalCycles(guideKey,endedCycleSession!==guideKey,collectionCrossings,crossingResponses,crossingCounts);
   useEffect(()=>{
-    const update=()=>updatePollingIds(routePollingIds(rawCrossings,crossingResponses,crossingCounts,signalCycles,
+    const update=()=>updatePollingIds(routePollingIds(collectionCrossings,crossingResponses,crossingCounts,signalCycles,
       guiding&&position?.key===guideKey?position:null,Date.now()));
     update();
     const timer=setInterval(update,1000);
     return ()=>clearInterval(timer);
-  },[rawCrossings,crossingResponses,crossingCounts,signalCycles,guiding,position,guideKey,updatePollingIds]);
+  },[collectionCrossings,crossingResponses,crossingCounts,signalCycles,guiding,position,guideKey,updatePollingIds]);
   const crossings = useMemo(() => groupSignalCrossings(rawCrossings, crossingResponses, crossingCounts),
     [rawCrossings, crossingResponses, crossingCounts]);
   const signalMarkers = useMemo(() => uniqueSignalMarkers(crossings, crossingResponses, crossingCounts),
@@ -254,7 +260,7 @@ function WalkMap() {
           setRouteChoice({ key: "", index: 0 }); setSearchVersion(value => value + 1);
         }}><Text style={styles.closeRouteText}>×</Text></Pressable>}
       {(routeLoading || routeError || route) && !selected && !selectedCrossing && !guiding && <View style={[styles.routeInfo, (routeLoading || routeError) ? { padding: 14, backgroundColor: "white", borderRadius: 12 } : null]}>
-        {route && <CrossingSignals crossings={crossings} responses={crossingResponses} counts={crossingCounts} now={signalNow}
+        {route && <CrossingSignals testModeEnabled={testModeEnabled} cycles={signalCycles} crossings={crossings} responses={crossingResponses} counts={crossingCounts} now={signalNow}
           onSelect={crossing => {
             setSelected(null); setCrossingSelection({ routeKey: guideKey, key: crossing.key });
             map.current?.animateCameraTo({ latitude: crossing.center[1], longitude: crossing.center[0], zoom: 18 });
@@ -309,10 +315,10 @@ function WalkMap() {
           <Text>{message}</Text>
         </View>
       )}
-      {guiding && route && submittedEndpoints && <WalkingGuide key={`${guideKey}:${testing}`} signalCycles={signalCycles} testing={testing} testModeEnabled={testModeEnabled} picking={picking} placed={testPoint}
+      {guiding && route && submittedEndpoints && <WalkingGuide preferences={preferences} key={`${guideKey}:${testing}`} choices={choiceResult?.choices??[]} collectionCrossings={collectionCrossings} choiceError={choiceResult?.error} signalCycles={signalCycles} testing={testing} testModeEnabled={testModeEnabled} picking={picking} placed={testPoint}
         onPicking={value=>{setPicking(value);if(value){followRef.current=false;setFollowing(false);}}}
         onTesting={value=>{setNavigationRoute(null);setTesting(value && testModeEnabled);setPicking(false);setTestPoint(null);setPosition(null);followRef.current=true;setFollowing(true);}} route={route} destination={submittedEndpoints.destination}
-        strategy={previewRoute?.strategies?.[0]} crossings={crossings} responses={crossingResponses} counts={crossingCounts}
+        strategy={previewRoute?.recommended?"recommended":previewRoute?.strategies?.[0]} crossings={crossings} responses={crossingResponses} counts={crossingCounts}
         following={following} hidden={!!selected || !!selectedCrossing || settingsOpen} onRoute={onNavigationRoute}
         onOverview={()=>{followRef.current=false;setFollowing(false);fitRoute();}}
         onFollow={()=>{followRef.current=true;setFollowing(true);if(position?.key===guideKey) map.current?.animateCameraTo({latitude:position.fix.latitude,longitude:position.fix.longitude,zoom:17});}}
@@ -327,7 +333,7 @@ function WalkMap() {
         style={[styles.locateButton, { bottom: !guiding && (route || routeLoading || routeError) ? 398 : 24 }]}>
         {locating ? <ActivityIndicator color="#6d28d9" /> : <Text style={styles.locateIcon}>◎</Text>}
       </Pressable>}
-      {settingsOpen && <MapSettings testModeEnabled={testModeEnabled} onChangeTestMode={value=>{
+      {settingsOpen && <MapSettings preferences={preferences} onChangePreferences={updatePreferences} preferencesError={preferencesError} testModeEnabled={testModeEnabled} onChangeTestMode={value=>{
         setTestModeEnabled(value);
         if(!value){
           setTesting(false);setPicking(false);setTestPoint(null);

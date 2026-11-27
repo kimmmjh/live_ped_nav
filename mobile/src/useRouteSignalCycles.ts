@@ -3,13 +3,13 @@ import { crossingDirection, type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { observeCycle, type SignalCycle } from './signalCycles';
 
-// Session-local only: neither disk persistence nor a server-side cycle database.
+// App-lifetime memory: route changes and guidance stop never discard learned cycles.
 export function useRouteSignalCycles(session:string,enabled:boolean,crossings:RouteCrossing[],responses:Record<string,CrossingResponse>,counts:Record<string,number>) {
   const countsKey=JSON.stringify(counts);
   const [state,setState]=useState<{session:string;crossings:RouteCrossing[];responses:typeof responses;countsKey:string;enabled:boolean;cycles:Record<string,SignalCycle>}>({session,crossings,responses:{},countsKey:"",enabled,cycles:{}});
-  let cycles=state.session===session&&state.crossings===crossings&&enabled?state.cycles:{};
+  let cycles=state.cycles;
   if(state.session!==session||state.crossings!==crossings||state.responses!==responses||state.countsKey!==countsKey||state.enabled!==enabled){
-    const next:Record<string,SignalCycle>={};
+    const next:Record<string,SignalCycle>={...cycles};
     if(enabled) for(const crossing of crossings) {
       const id=crossing.intersection?.id, response=id?responses[id]:undefined;
       if(!id) continue;

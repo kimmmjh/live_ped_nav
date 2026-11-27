@@ -40,12 +40,12 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(reverse['distance_m'], 140)
         self.assertEqual(reverse['coordinates'], list(reversed(result['coordinates'])))
 
-    def test_alternatives_are_unique_and_report_unpenalized_distance(self):
+    def test_alternatives_keep_criteria_and_report_unpenalized_distance(self):
         routes = self.graph.alternatives(self.a, self.c)
-        self.assertEqual([r['distance_m'] for r in routes], [140, 200])
+        self.assertEqual([r['distance_m'] for r in routes], [140, 200, 200])
         self.assertEqual(len(routes[0]['crosswalks']), 1)
         self.assertEqual(routes[1]['crosswalks'], [])
-        self.assertEqual(len(self.graph.alternatives(self.a, self.a)), 1)
+        self.assertEqual(len(self.graph.alternatives(self.a, self.a)), 5)
         self.assertEqual(self.graph.route(self.a, self.c)['distance_m'], 140)
 
     def test_mid_segment_same_edge_and_zero_distance(self):
@@ -81,7 +81,9 @@ class RoutingTests(unittest.TestCase):
         handler.do_GET()
         handler.send_response.assert_called_once_with(200)
         data = json.loads(handler.wfile.getvalue())
-        self.assertEqual(data['distance_m'], 140)
+        self.assertEqual(data['distance_m'], 140, 'Full distance cost outweighs crossing/turn savings on this detour')
+        shortest = next(route for route in data['routes'] if route['strategies'] == ['distance'])
+        self.assertEqual(shortest['distance_m'], 140)
         self.assertTrue(all(route['elevation']['status'] == 'ready' for route in data['routes']))
         signals.get.assert_not_called()
 

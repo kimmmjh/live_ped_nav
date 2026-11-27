@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { formatEstimatedWait, projectProgress, smoothSpeed, usableFix, estimateWait, shouldFetchSignal } from '../mobile/src/walkingGuidance.ts';
+import { accumulateWalkSpeed, formatEstimatedWait, projectProgress, smoothSpeed, usableFix, estimateWait, shouldFetchSignal } from '../mobile/src/walkingGuidance.ts';
 const fix = { latitude: 37.57, longitude: 126.94, accuracy: 5, speed: 1, timestamp: 10000 };
 assert.equal(usableFix(fix, 11000), true);
 assert.equal(usableFix({ ...fix, accuracy: 100 }, 11000), false);
@@ -13,8 +13,8 @@ const line = [[126.94, 37.57], [126.941, 37.57], [126.941, 37.571]];
 const p = projectProgress([126.941, 37.5705], line);
 assert.ok(p.gap < 0.01 && p.along > 130 && p.total > p.along);
 assert.equal(shouldFetchSignal(180, 1), false);
-assert.equal(shouldFetchSignal(180, 2), true);
-assert.equal(shouldFetchSignal(80, null), true);
+assert.equal(shouldFetchSignal(180, 2), false);
+assert.equal(shouldFetchSignal(80, null), false);
 assert.equal(shouldFetchSignal(150, 0), false);
 const snapshot = { id: '1', mock: false, fresh: true, data_age_seconds: 2, max_age_seconds: 30,
   signals: [{ direction: 'nt', status: 'red', remaining_seconds: 100 }] };
@@ -33,3 +33,28 @@ assert.equal(formatEstimatedWait(24), '20초');
 assert.equal(formatEstimatedWait(26), '30초');
 assert.equal(formatEstimatedWait(59), '1분');
 assert.equal(formatEstimatedWait(74), '1분 10초');
+
+assert.equal(shouldFetchSignal(60,1),true);
+assert.equal(shouldFetchSignal(61,1),false);
+assert.equal(shouldFetchSignal(90,1.5),true);
+assert.equal(shouldFetchSignal(20,0),false);
+assert.equal(shouldFetchSignal(0,NaN),false);
+
+let total={distance:0,duration:0,last:null};
+const sample=(timestamp,speed)=>({...fix,timestamp,speed});
+const first=Array.from({length:61},(_,i)=>sample(i*1000,1));
+total=accumulateWalkSpeed(total,first);
+assert.equal(total.duration,60);
+assert.equal(total.distance/total.duration,1);
+const second=Array.from({length:60},(_,i)=>sample((61+i)*1000,2));
+total=accumulateWalkSpeed(total,second);
+assert.equal(total.duration,120);
+assert.ok(total.distance/total.duration>1.49&&total.distance/total.duration<1.51,'Retain first minute after window rolls over');
+assert.deepEqual(accumulateWalkSpeed(total,second),total,'Do not count overlapping samples twice');
+const stopped=accumulateWalkSpeed(total,Array.from({length:60},(_,i)=>sample((121+i)*1000,0)));
+assert.equal(stopped.duration,180);
+assert.ok(stopped.distance/stopped.duration<total.distance/total.duration,'Stops contribute to trip average');
+const gap=accumulateWalkSpeed(total,[sample(140000,1)]);
+assert.equal(gap.duration,total.duration,'Unknown intervals are excluded');
+assert.equal(accumulateWalkSpeed(total,[sample(121000,100)]).duration,total.duration);
+console.log('Trip-average speed: retained history, overlapping samples, stops, missing GPS and invalid speeds passed');

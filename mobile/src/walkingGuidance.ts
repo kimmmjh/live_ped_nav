@@ -28,8 +28,24 @@ export function smoothSpeed(samples: Fix[], now: number): number | null {
   const speeds = valid.map(f => f.speed!).sort((a, b) => a - b);
   return speeds[Math.floor(speeds.length / 2)];
 }
+export type WalkSpeedTotal = { distance:number; duration:number; last:Fix|null };
+// Integrate speed over measured time from guidance start; retain totals, not GPS history.
+export function accumulateWalkSpeed(total:WalkSpeedTotal,samples:Fix[]):WalkSpeedTotal {
+  let {distance,duration,last}=total;
+  const valid=(fix:Fix)=>usableFix(fix,fix.timestamp)&&fix.speed!==null&&Number.isFinite(fix.speed)&&fix.speed>=0&&fix.speed<=4;
+  for(const current of samples) {
+    if(last&&current.timestamp<=last.timestamp) continue;
+    const gap=last?current.timestamp-last.timestamp:0;
+    if(last&&gap>0&&gap<=5000&&valid(last)&&valid(current)) {
+      duration+=gap/1000;
+      distance+=gap/1000*(last.speed!+current.speed!)/2;
+    }
+    last=current;
+  }
+  return {distance,duration,last:samples.length?last:null};
+}
 export function shouldFetchSignal(distance: number, speed: number | null) {
-  return distance >= 0 && (distance <= 80 || (speed !== null && speed >= 0.3 && distance / speed <= 120));
+  return distance >= 0 && Number.isFinite(distance) && speed !== null && Number.isFinite(speed) && speed >= 0.3 && speed <= 4 && distance / speed <= 60;
 }
 export function estimateWait(snapshot: Snapshot, direction: string, elapsed: number, distance: number, speed: number | null) {
   if (speed === null || !Number.isFinite(speed) || speed < 0.3 || speed > 4 || distance < 0 || !Number.isFinite(distance)) return null;
@@ -51,4 +67,20 @@ export function formatEstimatedWait(seconds: number) {
   if (rounded === 0) return '10초 미만';
   const minutes = Math.floor(rounded / 60), remainder = rounded % 60;
   return minutes ? `${minutes}분${remainder ? ` ${remainder}초` : ''}` : `${rounded}초`;
+}
+
+// Time-weighted mean of measured speed, clipped to the last minute. Stops count;
+// missing/invalid GPS intervals and gaps longer than 5s do not.
+export function recentWalkSpeed(samples: Fix[], now: number): {speed:number|null;duration:number} {
+  let distance=0,duration=0;
+  for(let i=1;i<samples.length;i++) {
+    const a=samples[i-1],b=samples[i],gap=b.timestamp-a.timestamp;
+    if(gap<=0||gap>5000||![a,b].every(f=>usableFix(f,f.timestamp)&&f.speed!==null&&Number.isFinite(f.speed)&&f.speed>=0&&f.speed<=4)) continue;
+    const lo=Math.max(a.timestamp,now-60000),hi=Math.min(b.timestamp,now);
+    if(hi<=lo) continue;
+    const start=a.speed!+(b.speed!-a.speed!)*(lo-a.timestamp)/gap;
+    const end=a.speed!+(b.speed!-a.speed!)*(hi-a.timestamp)/gap;
+    duration+=(hi-lo)/1000;distance+=(hi-lo)/1000*(start+end)/2;
+  }
+  return {speed:duration>=2?distance/duration:null,duration};
 }

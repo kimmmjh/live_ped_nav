@@ -19,7 +19,7 @@ export function useRouteCrossingSignals(crossings: RouteCrossing[], session:stri
     });
     return () => sub.remove();
   }, []);
-  useEffect(()=>{setResponses({});},[session]);
+  // Keep direction mapping snapshots with the app-lifetime cycle cache.
   useEffect(() => {
     if (!enabled || !foreground || !ids.length) return;
     let active = true;
@@ -63,7 +63,7 @@ export function useRouteCrossingSignals(crossings: RouteCrossing[], session:stri
         if (active) timer = setTimeout(poll, globalDelay);
       }
     }
-    void poll();
+    timer=setTimeout(poll,0);
     return () => { active = false; clearTimeout(timer); controller?.abort(); };
   }, [ids, foreground, session, enabled]);
   return {responses,updatePollingIds};

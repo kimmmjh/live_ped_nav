@@ -27,7 +27,7 @@ export function useSimulatedWalk(line:Coord[],enabled:boolean,foreground:boolean
       }
       state.lastTime=now;
       const fix=simulationFix(state.point,playing?kmh:0,now);
-      setSamples(old=>[...old.filter(p=>now-p.timestamp<=10000),fix].slice(-10));
+      setSamples(old=>[...old.filter(p=>now-p.timestamp<=65000),fix].slice(-70));
       setAlong(state.along);
     };
     cursor.current.lastTime=0;

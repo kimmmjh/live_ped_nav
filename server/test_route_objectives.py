@@ -83,7 +83,93 @@ class ObjectivesTests(unittest.TestCase):
         self.assertEqual(crossing.extra_cost(None,1,0,1),CROSSING_COST)
         self.assertEqual(crossing.extra_cost((1,0,1),2,0,1),0)
 
-    def test_almost_identical_detour_is_not_shown_as_another_card(self):
+    def test_composite_search_uses_slope_and_crossing_costs(self):
+        # Leave room for the newly added turn penalty on the detour.
+        graph = self.choices(via=125)
+        class Hill:
+            def elevation(self, lon, lat, deadline):
+                x,y=(lon-127)*X_SCALE,(lat-37.5)*Y_SCALE
+                return 40*max(0,1-abs(x-50)/40)*max(0,1-abs(y)/20)
+        objective=RouteObjective(graph,'recommended',Hill())
+        shortest=graph.route(self.a,self.c)
+        result=graph.route(self.a,self.c,objective=objective,upper_bound=objective.score(shortest))
+        self.assertEqual([link['id'] for link in result['links']],[3,4,2])
+        self.assertLess(objective.score(result),objective.score(shortest))
+        routes=graph.alternatives(self.a,self.c,terrain=Hill())
+        self.assertTrue(routes[0]['recommended'])
+        self.assertEqual([link['id'] for link in routes[0]['links']],[3,4,2])
+        self.assertAlmostEqual(routes[0]['recommendation_cost_seconds'],objective.score(result)/1.3)
+
+    def test_preferences_change_recommended_path_only(self):
+        graph=self.choices(via=52)
+        class Flat:
+            def elevation(self,*args): return 0
+        graph.crossing_positions[1]=[(0.5,'crossing')]
+        low=RouteObjective(graph,'recommended',Flat(),preferences={'crossings':'low','turns':'low'})
+        high=RouteObjective(graph,'recommended',Flat(),preferences={'crossings':'high','turns':'low'})
+        self.assertEqual([p['id'] for p in graph.route(self.a,self.c,objective=low)['links']],[1,2])
+        self.assertEqual([p['id'] for p in graph.route(self.a,self.c,objective=high)['links']],[3,4,2])
+        for strategy in ('distance','turns','crossings','gentle'):
+            scores=[RouteObjective(graph,strategy,Flat(),preferences={'crossings':level,'turns':level,'slope':level}).score(graph.route(self.a,self.c)) for level in ('low','high')]
+            self.assertEqual(scores[0],scores[1])
+        # A stronger turn preference selects the straight path again.
+        turn_high=RouteObjective(graph,'recommended',Flat(),preferences={'crossings':'high','turns':'high'})
+        self.assertEqual([p['id'] for p in graph.route(self.a,self.c,objective=turn_high)['links']],[1,2])
+
+    def test_preference_request_validation_and_slope_weight(self):
+        from unittest.mock import Mock, patch
+        from server.routing import RouteService
+        service=RouteService(self.root/'unused.db')
+        service.graph=Mock()
+        service.graph.alternatives.return_value=[{'distance_m':1}]
+        service.graph.alternative_notes=[]
+        params={'origin_lon':['127'],'origin_lat':['37.5'],'destination_lon':['127.01'],'destination_lat':['37.5'],
+                'prefer_slope':['high'],'prefer_turns':['low']}
+        with patch('server.elevation.attach_profiles'):
+            self.assertEqual(service.get(params)[0],200)
+        self.assertEqual(service.graph.alternatives.call_args.kwargs['preferences'],{'slope':'high','crossings':'normal','turns':'low'})
+        params['prefer_slope']=['nan']
+        self.assertEqual(service.get(params)[0],400)
+        graph=self.choices()
+        class Hill:
+            def elevation(self,lon,lat,deadline): return (lon-127)*X_SCALE*0.1
+        costs=[RouteObjective(graph,'recommended',Hill(),preferences={'slope':level}).extra_cost(None,1,0,1) for level in ('low','normal','high')]
+        self.assertAlmostEqual(costs[0],0.7*costs[1])
+        self.assertAlmostEqual(costs[2],1.3*costs[1])
+
+    def test_recommended_distance_and_penalties_use_requested_formula(self):
+        graph=self.choices()
+        class Flat:
+            def elevation(self,*args): return 0
+        direct=graph.route(self.a,self.c)
+        objective=RouteObjective(graph,'recommended',Flat())
+        self.assertAlmostEqual(objective.score(direct)/1.3, direct['distance_m']/1.3 + 4)
+        # Use a straight, single edge for an exact distance + crossing formula.
+        segment=graph.materialize([(1,0,1)],{'coordinates':self.a},{'coordinates':self.b})
+        graph.crossing_positions[1]=[(0.5,'crossing')]
+        objective=RouteObjective(graph,'recommended',Flat())
+        self.assertAlmostEqual(objective.score(segment)/1.3,100/1.3+5)
+        self.assertEqual(RouteObjective(graph,'distance').score(segment),100)
+
+    def test_composite_counts_split_crossing_once(self):
+        graph=self.choices()
+        class Flat:
+            def elevation(self,*args): return 0
+        for identity in [1,2]:
+            edge=graph.edges[identity]
+            graph.edges[identity]=(*edge[:3],1,edge[4])
+        objective=RouteObjective(graph,'recommended',Flat())
+        self.assertEqual(objective.extra_cost(None,1,0,1),6.5)
+        self.assertEqual(objective.extra_cost((1,0,1),2,0,1),0)
+        graph.crossing_positions[1]=[(0.8,'facility')]
+        objective=RouteObjective(graph,'recommended',Flat())
+        # An explicit facility is only charged when its position is traversed.
+        edge=graph.edges[1]
+        graph.edges[1]=(*edge[:3],0,edge[4])
+        self.assertEqual(objective.extra_cost(None,1,0,0.5),0)
+        self.assertEqual(objective.extra_cost(None,1,0.5,1),6.5)
+
+    def test_similar_paths_remain_separate_strategy_cards(self):
         start, finish = point(-1000,0), point(1100,0)
         middle = point(50,50)
         graph = self.graph([(1,10,1,1000,0,[start,self.a]),
@@ -94,21 +180,24 @@ class ObjectivesTests(unittest.TestCase):
         class Flat:
             def elevation(self,*args): return 10
         routes=graph.alternatives(start,finish,terrain=Flat())
-        self.assertEqual(len(routes),1)
-        self.assertNotIn('crossings',routes[0]['strategies'],'Do not claim rejected alternative criteria for the shortest route')
-        self.assertTrue(any('대부분 겹쳐' in note for note in graph.alternative_notes))
+        self.assertEqual(len(routes),5)
+        self.assertEqual([r['strategies'] for r in routes],[['recommended'],['distance'],['turns'],['crossings'],['gentle']])
+        self.assertFalse(graph.alternative_notes)
 
-    def test_same_path_merges_criteria_and_missing_terrain_is_not_flat(self):
+    def test_same_path_has_five_cards_and_missing_terrain_is_not_flat(self):
         graph = self.graph([(1,1,2,100,0,[self.a,self.b]),(2,2,3,100,0,[self.b,self.c])])
         class Flat:
             def elevation(self,*args): return 10
         routes=graph.alternatives(self.a,self.c,terrain=Flat())
-        self.assertEqual(len(routes),1)
-        self.assertEqual(routes[0]['strategies'],['distance','turns','crossings','gentle'])
+        self.assertEqual(len(routes),5)
+        self.assertEqual([r['strategies'] for r in routes],[['recommended'],['distance'],['turns'],['crossings'],['gentle']])
+        self.assertEqual(len({tuple(p['id'] for p in r['links']) for r in routes}),1)
+        self.assertEqual(sum(bool(r.get('recommended')) for r in routes),1)
         class Missing:
             def elevation(self,*args): raise OSError('no terrain')
         routes=graph.alternatives(self.a,self.c,terrain=Missing())
         self.assertNotIn('gentle',routes[0]['strategies'])
+        self.assertFalse(any(route.get('recommended') for route in routes))
         self.assertTrue(any('고도 데이터 조회 실패' in note for note in graph.alternative_notes))
 
 if __name__=='__main__': unittest.main()
