@@ -61,6 +61,3 @@ data/seoul_ped_network.geojson
 
 # Downloaded public terrain tiles
 /.cache/terrain/
-
-MEMORY.md
-/temp/

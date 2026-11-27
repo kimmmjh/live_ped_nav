@@ -13,7 +13,7 @@ from server.places import PlaceService
 from server.routing import RouteService
 
 from dotenv import load_dotenv
-from demos.live_signal_map import Client, DataError, MissingIntersectionData, SIGNAL_URL, STATES, UNMAPPED_PEDESTRIAN_STATE, signal_snapshot
+from demos.live_signal_map import Client, DataError, SIGNAL_URL, signal_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,7 +30,7 @@ def invalid_snapshot(snapshot):
             return True
         if remaining is not None and (not math.isfinite(remaining) or remaining < 0):
             return True
-        if raw not in (None, '', UNMAPPED_PEDESTRIAN_STATE) and raw not in STATES:
+        if raw not in (None, '', 'protected-Movement-Allowed', 'stop-And-Remain'):
             return True
     return False
 
@@ -89,15 +89,11 @@ class SignalService:
                     except DataError as error:
                         retry = max(10, error.retry_after)
                         # Do not forward upstream text or request URLs to the mobile app.
-                        message = '신호를 가져오지 못했습니다. 서버 설정 또는 API 상태를 확인하세요.'
-                        if error.retry_after:
-                            message = '신호 API 호출 제한입니다.'
-                        elif isinstance(error, MissingIntersectionData):
-                            message = '이 교차로의 실시간 데이터가 응답에 없습니다.'
-                        body = {'error': message, 'retry_after': math.ceil(retry)}
+                        body = {'error': '신호 API 호출 제한입니다.' if error.retry_after else
+                                '신호를 가져오지 못했습니다. 서버 설정 또는 API 상태를 확인하세요.',
+                                'retry_after': math.ceil(retry)}
                         code = 429 if error.retry_after else 502
-                        if code == 429:
-                            self.blocked_until = self.clock() + retry
+                        self.blocked_until = self.clock() + retry
                         self.cache[identity] = (self.clock(), code, body)
                         self.cache_until[identity] = self.clock() + retry
                         return code, body
