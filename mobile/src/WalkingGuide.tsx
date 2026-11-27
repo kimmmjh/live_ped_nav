@@ -69,7 +69,7 @@ export function WalkingGuide({ route, destination, strategy, crossings, response
   const next=onPath&&!arrived?crossings.find(c=>c.endAlong+5>=progress.along):undefined;
   const signal=next?.intersection?responses[next.intersection.id]:undefined;
   const nextDistance=next&&progress?Math.max(0,next.along-progress.along):null;
-  const direction=next?crossingDirection(next,signal?.data,counts[next.intersection?.id??'']):undefined;
+  const direction=next?.hasSignal===true?crossingDirection(next,signal?.data,counts[next.intersection?.id??'']):undefined;
   const estimate=signal?.data&&direction&&nextDistance!==null?estimateWait(signal.data,direction,(now-signal.at)/1000,nextDistance,speed):null;
   const predictedWait=next?.intersection&&direction&&nextDistance!==null&&speed!==null&&speed>=0.3
     ? cycleWait(signalCycles[`${next.intersection.id}:${direction}`],now,nextDistance/speed):null;

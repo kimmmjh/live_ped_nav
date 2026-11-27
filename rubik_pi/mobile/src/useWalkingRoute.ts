@@ -6,7 +6,7 @@ import type { RouteElevation } from './routeSlope';
 export type WalkingRoute = {
   elevation?: RouteElevation;
   crosswalk_candidates?: { id: string; intersection_name: string; has_signal: number; longitude: number; latitude: number;
-    tgis_intersection_id: string; road_id: number; distance_m: number; along_m: number; status: 'unverified' }[];
+    tgis_intersection_id: string; signal_facility_count?: number; road_id: number; distance_m: number; along_m: number; status: 'unverified' }[];
   crosswalks: [number, number][][];
   distance_m: number;
   coordinates: [number, number][];

@@ -32,6 +32,7 @@ export function useForegroundWalk() {
     let watcher: Location.LocationSubscription | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
     let latestTimestamp = -Infinity;
+    let latestWatchTimestamp = -Infinity;
     let lastUsableAt = 0;
     let lastWatchFixAt = 0;
     let polling = false;
@@ -39,14 +40,20 @@ export function useForegroundWalk() {
     function acceptLocation(location: Location.LocationObject, fromWatch: boolean) {
       const now = Date.now();
       const fix: Fix = { ...location.coords, timestamp: location.timestamp };
-      if (!active || !usableFix(fix, now) || fix.timestamp <= latestTimestamp) return;
+      if (!active || !usableFix(fix, now)) return;
+
+      // A fallback read and the watcher can receive the same fix in either order.
+      if (fromWatch && fix.timestamp > latestWatchTimestamp) {
+        latestWatchTimestamp = fix.timestamp;
+        lastWatchFixAt = now;
+      }
+      if (fix.timestamp <= latestTimestamp) return;
 
       latestTimestamp = fix.timestamp;
       lastUsableAt = now;
-      if (fromWatch) lastWatchFixAt = now;
       setReceivedAt(now);
       setError(null);
-      setSamples(previous => [...previous.filter(p => fix.timestamp - p.timestamp <= 10000), fix].slice(-10));
+      setSamples(previous => [...previous.filter(p => p.timestamp < fix.timestamp && fix.timestamp - p.timestamp <= 10000), fix].slice(-10));
     }
 
     function checkLocation() {

@@ -17,7 +17,7 @@ import { PlaceSearch, endpointName, type Endpoint, type Place } from "./src/Plac
 
 import { useWalkingRoute } from "./src/useWalkingRoute";
 
-import { routeCrossings } from "./src/routeCrossings";
+import { groupSignalCrossings, routeCrossings, uniqueSignalMarkers } from "./src/routeCrossings";
 import { useRouteCrossingSignals } from "./src/useRouteCrossingSignals";
 import { useCrossingCounts } from "./src/useCrossingCounts";
 import { CrossingSignals, crossingLabel } from "./src/CrossingSignals";
@@ -150,15 +150,20 @@ function WalkMap() {
       map.current.animateCameraTo({ latitude: fix.latitude, longitude: fix.longitude, zoom: 17 });
     }
   }, [guideKey, guiding]);
-  const crossings = useMemo(() => routeCrossings(route, allIntersections), [route]);
-  const crossingResponses = useRouteCrossingSignals(crossings);
-  const crossingCounts = useCrossingCounts(crossings);
+  const rawCrossings = useMemo(() => routeCrossings(route, allIntersections)
+    .filter(crossing => crossing.hasSignal === true || (crossing.hasSignal === undefined && crossing.intersection)), [route]);
+  const crossingResponses = useRouteCrossingSignals(rawCrossings);
+  const crossingCounts = useCrossingCounts(rawCrossings);
+  const crossings = useMemo(() => groupSignalCrossings(rawCrossings, crossingResponses, crossingCounts),
+    [rawCrossings, crossingResponses, crossingCounts]);
+  const signalMarkers = useMemo(() => uniqueSignalMarkers(crossings.filter(crossing => crossing.hasSignal === true),
+    crossingResponses, crossingCounts), [crossings, crossingResponses, crossingCounts]);
   const [signalNow, setSignalNow] = useState(Date.now);
   useEffect(() => {
-    if (!crossings.length) return;
+    if (!rawCrossings.length) return;
     const timer = setInterval(() => setSignalNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [crossings]);
+  }, [rawCrossings]);
   const routeCoords = useMemo(() => route?.coordinates.map(([longitude, latitude]) => ({ latitude, longitude })) ?? [], [route]);
   useEffect(() => {
     if (!route) return;
@@ -175,7 +180,7 @@ function WalkMap() {
   const intersections = useMemo(() => visibleIntersections(region), [region]);
 
   const markers = useMemo(() => showMapDetails ? intersections.locations.filter(point =>
-    !crossings.some(crossing => crossing.intersection?.id === point.id)) : [], [showMapDetails, intersections, crossings]);
+    !signalMarkers.some(crossing => crossing.intersection?.id === point.id)) : [], [showMapDetails, intersections, signalMarkers]);
 
   useEffect(() => {
     let active = true;
@@ -285,12 +290,11 @@ function WalkMap() {
             caption={{ text: point.name, minZoom: 16, textSize: 11 }}
             onTap={() => setSelected(point)} />
         ))}
-        {crossings.map((crossing, index) => <NaverMapMarkerOverlay key={crossing.key}
+        {signalMarkers.map(crossing => <NaverMapMarkerOverlay key={crossing.key}
           latitude={crossing.center[1]} longitude={crossing.center[0]} width={20} height={28} zIndex={200}
           isForceShowIcon={true} isHideCollidedMarkers={false} isHideCollidedSymbols={false}
-          image={crossing.source === 'facility_candidate' ? undefined : require("./assets/signal-marker-selected.png")}
-          tintColor={crossing.source === 'facility_candidate' ? "#d97706" : undefined} anchor={{ x: 0.5, y: 1 }}
-          caption={{ text: `${index + 1}. ${crossingLabel(crossing, crossingResponses[crossing.intersection?.id ?? ''], signalNow, crossingCounts[crossing.intersection?.id ?? ''])} · 자동매칭`, textSize: 11 }}
+          image={require("./assets/signal-marker-selected.png")} anchor={{ x: 0.5, y: 1 }}
+          caption={{ text: `${crossingLabel(crossing, crossingResponses[crossing.intersection?.id ?? ''], signalNow, crossingCounts[crossing.intersection?.id ?? ''])} · 자동매칭`, textSize: 11 }}
           onTap={() => { setSelected(null); map.current?.animateCameraTo({ latitude: crossing.center[1], longitude: crossing.center[0], zoom: 18 }); }} />)}
         {routeCoords.length >= 2 && <NaverMapPolylineOverlay coords={routeCoords} width={6} color={color.route} zIndex={100} />}
         {guiding && position?.key === guideKey && <NaverMapMarkerOverlay
