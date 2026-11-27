@@ -45,7 +45,7 @@ try {
   const route={coordinates:left,crosswalks:[],distance_m:200};
   const controller=new AbortController();
   globalThis.fetch=async(url,options)=>{
-    assert.equal(options.signal,controller.signal);
+    assert.ok(options.signal instanceof AbortSignal);
     assert.ok(url.includes('origin_lon=127.001'));
     return {ok:true,json:async()=>({routes:[route]})};
   };

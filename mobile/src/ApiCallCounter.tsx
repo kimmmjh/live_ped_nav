@@ -6,7 +6,7 @@ type Stats = { api_calls: number; mock: boolean };
 
 export function ApiCallCounter() {
   const [stats, setStats] = useState<Stats | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   useEffect(() => {
     if (!baseUrl) return;
     let disposed = false;
@@ -28,14 +28,14 @@ export function ApiCallCounter() {
         const response = await fetchSignalApi(`/health`, { signal: request.signal });
         const data = await response.json();
         if (!response.ok || !Number.isInteger(data.api_calls)) {
-          throw new Error("Counter unavailable");
+          throw new Error(!response.ok ? `서버 응답 오류 (${response.status})` : "서버 응답 형식 오류");
         }
         if (!disposed && current === generation) {
           setStats(data);
-          setUnavailable(false);
+          setConnectionError(null);
         }
-      } catch {
-        if (!disposed && current === generation) setUnavailable(true);
+      } catch (error) {
+        if (!disposed && current === generation) setConnectionError(error instanceof Error ? error.message : "서버 연결 실패");
       } finally {
         clearTimeout(timeout);
         if (!disposed && current === generation) timer = setTimeout(poll, 2000);
@@ -49,13 +49,14 @@ export function ApiCallCounter() {
     return () => { disposed = true; stop(); subscription.remove(); };
   }, []);
 
-  const note = !baseUrl ? "서버 주소 미설정" : unavailable ? "카운터 연결 끊김" :
+  const note = !baseUrl ? "서버 주소 미설정" : connectionError ? connectionError :
     stats ? (stats.mock ? "모의 모드" : null) : "연결 중…";
 
   return <View style={styles.panel} pointerEvents="none">
     <View style={styles.row}><Text style={styles.title}>T-Data 호출 횟수</Text>
       <Text style={styles.value}>{stats ? `${stats.api_calls}회` : "—"}</Text></View>
     {note && <Text style={styles.note}>{note}</Text>}
+    {baseUrl && <Text selectable style={styles.note}>서버: {baseUrl}</Text>}
   </View>;
 }
 
