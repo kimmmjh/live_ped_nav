@@ -37,7 +37,7 @@ assert.equal(trackDeviation(null,{...fix,accuracy:80},100),null,'Inaccurate fixe
 assert.equal(remainingMinutes(120,1).minutes,2);
 assert.equal(remainingMinutes(120,null).estimated,true);
 console.log('Navigation: turns, jitter, progress, traveled geometry, arrival and off-route confirmation passed');
-const apiCode=ts.transpileModule(fs.readFileSync(new URL('../mobile/src/routesApi.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace("'./signalApi'",JSON.stringify(new URL('../mobile/src/signalApi.ts',import.meta.url).href));
+const apiCode=ts.transpileModule(fs.readFileSync(new URL('../mobile/src/routesApi.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 process.env.EXPO_PUBLIC_SIGNAL_API_URL='http://navigation.test';
 const {fetchWalkingRoutes}=await import('data:text/javascript;base64,'+Buffer.from(apiCode).toString('base64'));
 const savedFetch=globalThis.fetch;
@@ -45,7 +45,7 @@ try {
   const route={coordinates:left,crosswalks:[],distance_m:200};
   const controller=new AbortController();
   globalThis.fetch=async(url,options)=>{
-    assert.ok(options.signal instanceof AbortSignal);
+    assert.equal(options.signal,controller.signal);
     assert.ok(url.includes('origin_lon=127.001'));
     return {ok:true,json:async()=>({routes:[route]})};
   };

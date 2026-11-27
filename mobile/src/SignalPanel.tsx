@@ -1,4 +1,3 @@
-import { baseUrl, fetchSignalApi } from './signalApi';
 import React, { useEffect, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Intersection } from "./intersections";
@@ -6,6 +5,7 @@ import { displaySignal, nextPollMs, isInvalidSignalData, type Evidence, type Sna
 const directions: Record<string, string> = {
   nt: "북", ne: "북동", et: "동", se: "남동", st: "남", sw: "남서", wt: "서", nw: "북서",
 };
+const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
 
 export function SignalPanel({ intersection, onClose }: { intersection: Intersection; onClose: () => void }) {
   const [snapshot, setSnapshot] = useState<{ data: Snapshot; received: number } | null>(null);
@@ -36,7 +36,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
       const started = Date.now();
       let delay = 10000;
       try {
-        const response = await fetchSignalApi(`/signals/${encodeURIComponent(intersection.id)}`, {
+        const response = await fetch(`${baseUrl}/signals/${encodeURIComponent(intersection.id)}`, {
           signal: controller.signal,
         });
         const data = await response.json();

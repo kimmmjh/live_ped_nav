@@ -1,7 +1,7 @@
-import { baseUrl, fetchSignalApi } from './signalApi';
 import React, { useEffect, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 
+const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
 type Stats = { api_calls: number; mock: boolean };
 
 export function ApiCallCounter() {
@@ -23,19 +23,24 @@ export function ApiCallCounter() {
       const current = generation;
       const request = new AbortController();
       controller = request;
-      const timeout = setTimeout(() => request.abort(), 5000);
+      let phase = "서버 응답 대기";
+      const timeout = setTimeout(() => request.abort(), 15000);
       try {
-        const response = await fetchSignalApi(`/health`, { signal: request.signal });
+        const response = await fetch(`${baseUrl}/health`, { signal: request.signal });
+        phase = "응답 본문 읽기";
+        if (!response.ok) throw new Error(`카운터 서버 오류 (HTTP ${response.status})`);
         const data = await response.json();
-        if (!response.ok || !Number.isInteger(data.api_calls)) {
-          throw new Error(!response.ok ? `서버 응답 오류 (${response.status})` : "서버 응답 형식 오류");
+        if (!Number.isInteger(data?.api_calls)) {
+          throw new Error("카운터 응답 형식 오류");
         }
         if (!disposed && current === generation) {
           setStats(data);
           setConnectionError(null);
         }
       } catch (error) {
-        if (!disposed && current === generation) setConnectionError(error instanceof Error ? error.message : "서버 연결 실패");
+        if (!disposed && current === generation) setConnectionError(request.signal.aborted
+          ? `카운터 ${phase} 시간 초과 (15초)`
+          : error instanceof Error ? error.message : "카운터 연결 실패");
       } finally {
         clearTimeout(timeout);
         if (!disposed && current === generation) timer = setTimeout(poll, 2000);
@@ -56,7 +61,6 @@ export function ApiCallCounter() {
     <View style={styles.row}><Text style={styles.title}>T-Data 호출 횟수</Text>
       <Text style={styles.value}>{stats ? `${stats.api_calls}회` : "—"}</Text></View>
     {note && <Text style={styles.note}>{note}</Text>}
-    {baseUrl && <Text selectable style={styles.note}>서버: {baseUrl}</Text>}
   </View>;
 }
 
