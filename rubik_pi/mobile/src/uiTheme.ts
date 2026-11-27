@@ -25,6 +25,7 @@ export const color = {
   textSuccess: '#2f7d33', // --color-text-success
   textError: '#c0262c', // --color-text-error
   route: '#0171e3', // --color-data-categorical-blue
+  walkway: '#8a3ffc', // Matched-walkway highlight in the capture archive; not an Astryx token.
 };
 
 // --radius-element, --radius-container and --radius-full at a 16px root.

@@ -1,16 +1,18 @@
+import { baseUrl, fetchSignalApi } from './signalApi';
 import { useEffect, useState } from "react";
 import type { Place } from "./PlaceSearch";
+import type { RouteElevation } from './routeSlope';
 
 export type WalkingRoute = {
+  elevation?: RouteElevation;
   crosswalk_candidates?: { id: string; intersection_name: string; has_signal: number; longitude: number; latitude: number;
-    tgis_intersection_id: string; road_id: number; distance_m: number; along_m: number; status: 'unverified' }[];
+    tgis_intersection_id: string; signal_facility_count?: number; road_id: number; distance_m: number; along_m: number; status: 'unverified' }[];
   crosswalks: [number, number][][];
   distance_m: number;
   coordinates: [number, number][];
   snapped_origin: { distance_m: number };
   snapped_destination: { distance_m: number };
 };
-const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
 
 export function useWalkingRoute(origin: Place | null, destination: Place | null) {
   const [attempt, setAttempt] = useState(0);
@@ -26,7 +28,7 @@ export function useWalkingRoute(origin: Place | null, destination: Place | null)
       try {
         if (!baseUrl) throw new Error("경로 서버 주소가 설정되지 않았습니다.");
         const [lon1, lat1, lon2, lat2] = key.split(",");
-        const result = await fetch(`${baseUrl}/routes?origin_lon=${lon1}&origin_lat=${lat1}&destination_lon=${lon2}&destination_lat=${lat2}`, { signal: controller.signal });
+        const result = await fetchSignalApi(`/routes?origin_lon=${lon1}&origin_lat=${lat1}&destination_lon=${lon2}&destination_lat=${lat2}`, { signal: controller.signal });
         const data = await result.json();
         if (!result.ok) throw new Error(data.error || "경로를 찾지 못했습니다.");
         const routes: WalkingRoute[] = data.routes ?? [data];

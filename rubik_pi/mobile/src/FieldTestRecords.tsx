@@ -68,7 +68,7 @@ function SessionList({ source, connection, onOpen }: {
       style={({ pressed }) => [styles.session, pressed && ui.pressed]}>
       <View style={styles.info}>
         <Text style={styles.date}>{sessionTime.format(item.first_captured_at_ms)}</Text>
-        <Text style={styles.note}>마지막 촬영 {endTime.format(item.last_captured_at_ms)} · {item.board_id}</Text>
+        <Text style={styles.note}>~{endTime.format(item.last_captured_at_ms)} · {item.board_id}</Text>
       </View>
       <View style={styles.counts}>
         <Text style={styles.count}>{item.photo_count}장</Text>
@@ -76,8 +76,8 @@ function SessionList({ source, connection, onOpen }: {
       </View>
     </Pressable>}
     ListEmptyComponent={loading || error ? undefined : <Text style={styles.empty}>
-      {source === 'phone' ? '휴대폰에 저장한 촬영 세션이 없습니다.'
-        : connection ? '보드에 저장된 테스트 촬영이 없습니다.' : '현장 촬영 화면에서 보드를 연결해 주세요.'}
+      {source === 'phone' ? '휴대폰에 저장한 촬영 세션이 없어요.'
+        : connection ? '보드에 저장된 테스트 촬영이 없어요.' : '현장 촬영 화면에서 보드를 연결해 주세요.'}
     </Text>}
     ListFooterComponent={<View style={styles.footer}>
       {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}

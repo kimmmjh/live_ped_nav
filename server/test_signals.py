@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from demos.live_signal_map import DataError, SIGNAL_URL
+from demos.live_signal_map import DataError, MissingIntersectionData, SIGNAL_URL
 from server.signals import SignalService
 
 
@@ -31,6 +31,29 @@ class SignalTests(unittest.TestCase):
         self.now += 15
         self.assertEqual(self.service.get('2')[0], 429)
         self.assertEqual(self.client.fetch.call_count, 1)
+
+    def test_missing_intersection_response_does_not_block_others(self):
+        self.client.fetch.side_effect = [MissingIntersectionData('no rows for id'), self.client.fetch.return_value]
+        code, body = self.service.get('1')
+        self.assertEqual(code, 502)
+        self.assertIn('응답에 없습니다', body['error'])
+        self.assertEqual(self.service.get('1')[0], 502)
+        self.assertEqual(self.service.get('2')[0], 200)
+        self.assertEqual(self.client.fetch.call_count, 2)
+
+    def test_observed_unmapped_phase_is_unknown_without_immediate_retry(self):
+        self.client.fetch.return_value['ntPdsgStatNm'] = 'permissive-Movement-Allowed'
+        signal = self.service.get('1')[1]['signals'][0]
+        self.assertEqual(signal['status'], 'unknown')
+        self.assertIsNone(signal['remaining_seconds'])
+        self.client.fetch.assert_called_once()
+
+    def test_malformed_countdown_is_distinguished_from_missing_countdown(self):
+        self.client.fetch.return_value['ntPdsgRmdrCs'] = 'NaN'
+        signal = self.service.get('1')[1]['signals'][0]
+        self.assertEqual(signal['status'], 'unknown')
+        self.assertTrue(signal['invalid_time'])
+        self.assertIsNone(signal['remaining_seconds'])
 
     def test_expired_green_is_unknown(self):
         self.now += 31

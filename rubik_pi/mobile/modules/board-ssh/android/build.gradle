@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.boardssh'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.boardssh"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    consumerProguardFiles 'proguard-rules.pro'
+  }
+}
+
+dependencies {
+  // Maintained fork of JSch (pure Java SSH2: password auth, exec and SFTP).
+  implementation "com.github.mwiede:jsch:2.27.6"
+}

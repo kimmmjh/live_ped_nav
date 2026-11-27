@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions,
+} from 'react-native';
 import { ApiCallCounter } from './ApiCallCounter';
 import { FieldCapturePanel } from './FieldCapturePanel';
 import { FieldTestRecords } from './FieldTestRecords';
@@ -14,11 +16,25 @@ export function MapSettings({ showMapDetails, onChangeMapDetails, onClose }: {
 }) {
   const [fieldOpen, setFieldOpen] = useState(false);
   const [records, setRecords] = useState<{ connection: BoardConnection | null } | null>(null);
-  const close = records ? () => setRecords(null) : fieldOpen ? () => setFieldOpen(false) : onClose;
-  return <Modal transparent animationType="slide" onRequestClose={close}>
+  // The dimmed backdrop appears and disappears at once; only the sheet slides.
+  const { height } = useWindowDimensions();
+  const [offset] = useState(() => new Animated.Value(height));
+  const [closing, setClosing] = useState(false);
+  useEffect(() => {
+    Animated.timing(offset, { toValue: 0, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [offset]);
+  const dismiss = () => {
+    if (closing) return;
+    setClosing(true);
+    Animated.timing(offset, { toValue: height, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: true })
+      .start(() => onClose());
+  };
+  const close = records ? () => setRecords(null) : fieldOpen ? () => setFieldOpen(false) : dismiss;
+  return <Modal transparent animationType="none" onRequestClose={close}>
     <KeyboardAvoidingView style={styles.backdrop} behavior={fieldOpen && Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="설정 닫기" onPress={onClose} />
-      <View style={[styles.sheet, records && styles.archiveSheet]} accessibilityViewIsModal>
+      <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="설정 닫기" onPress={dismiss} />
+      <Animated.View style={[styles.sheet, records && styles.archiveSheet, { transform: [{ translateY: offset }] }]}
+        accessibilityViewIsModal>
         <View style={styles.header}>
           <Text accessibilityRole="header" style={styles.title}>{records ? '촬영 보관함' : fieldOpen ? '현장 촬영' : '설정'}</Text>
           <ActionButton variant="ghost" label={fieldOpen ? '뒤로' : '닫기'}
@@ -29,7 +45,7 @@ export function MapSettings({ showMapDetails, onChangeMapDetails, onClose }: {
           <View style={styles.row}>
             <View style={styles.description}>
               <Text style={styles.label}>신호등·보행로 보기</Text>
-              <Text style={styles.note}>선택 경로와 경로 주변 신호등은 항상 표시됩니다.</Text>
+              <Text style={styles.note}>경로 주변 신호등은 항상 표시돼요.</Text>
             </View>
             <Switch accessibilityLabel="일반 신호등과 보행로 표시" value={showMapDetails} onValueChange={onChangeMapDetails}
               trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />
@@ -41,7 +57,7 @@ export function MapSettings({ showMapDetails, onChangeMapDetails, onClose }: {
           </Pressable>}
           <View style={styles.counter}><ApiCallCounter /></View>
         </ScrollView>}
-      </View>
+      </Animated.View>
     </KeyboardAvoidingView>
   </Modal>;
 }

@@ -1,0 +1,5 @@
+# Native build outputs (Gradle, CMake, Xcode)
+android/build/
+android/.cxx/
+android/.gradle/
+ios/build/

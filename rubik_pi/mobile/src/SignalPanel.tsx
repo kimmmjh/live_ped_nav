@@ -1,18 +1,18 @@
+import { baseUrl, fetchSignalApi } from './signalApi';
 import React, { useEffect, useState } from "react";
 import { AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Intersection } from "./intersections";
-import { displaySignal, nextPollMs, isInvalidSignalData, type Evidence, type Snapshot } from "./signalTiming";
+import { displaySignal, nextPollMs, isInvalidSignalData, type Snapshot } from "./signalTiming";
 import { ActionButton } from "./ActionButton";
 import { StatusTag } from "./StatusTag";
 import { color, radius, type, ui } from "./uiTheme";
 const directions: Record<string, string> = {
   nt: "북", ne: "북동", et: "동", se: "남동", st: "남", sw: "남서", wt: "서", nw: "북서",
 };
-const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
 
 export function SignalPanel({ intersection, onClose }: { intersection: Intersection; onClose: () => void }) {
   const [snapshot, setSnapshot] = useState<{ data: Snapshot; received: number } | null>(null);
-  const [evidence, setEvidence] = useState<Record<string, Evidence>>({});
+  const [seenDirections, setSeenDirections] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(baseUrl ? null :
     "mobile/.env.local에 EXPO_PUBLIC_SIGNAL_API_URL을 설정하고 Expo를 다시 시작해 주세요.");
   const [now, setNow] = useState(() => Date.now());
@@ -21,7 +21,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
   useEffect(() => {
     const subscription = AppState.addEventListener("change", state => {
       setSnapshot(null);
-      setEvidence({});
+      setSeenDirections([]);
       if (baseUrl) setError(null);
       setForeground(state === "active");
     });
@@ -39,7 +39,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
       const started = Date.now();
       let delay = 10000;
       try {
-        const response = await fetch(`${baseUrl}/signals/${encodeURIComponent(intersection.id)}`, {
+        const response = await fetchSignalApi(`/signals/${encodeURIComponent(intersection.id)}`, {
           signal: controller.signal,
         });
         const data = await response.json();
@@ -48,7 +48,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
           const retry = Number(data.retry_after);
           if (Number.isFinite(retry) && retry > 0) delay = Math.max(1000, retry * 1000);
           setSnapshot(null);
-          setEvidence({});
+          setSeenDirections([]);
           setError(typeof data.error === "string" ? data.error : "신호 조회에 실패했습니다.");
         } else if (data.id !== intersection.id || !Array.isArray(data.signals)) {
           throw new Error("Invalid response");
@@ -57,24 +57,15 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
           setSnapshot({ data, received: started });
           setNow(Date.now());
           delay = nextPollMs(data, Date.now() - started);
-          setEvidence(previous => {
-            const next = { ...previous };
-            for (const signal of (data as Snapshot).signals) {
-              if (data.fresh && (signal.status === "red" || signal.status === "green") &&
-                  signal.remaining_seconds !== null && signal.remaining_seconds > 0) {
-                next[signal.direction] = { status: signal.status, expires: started + signal.remaining_seconds * 1000 };
-              } else if (signal.status !== "unknown") {
-                delete next[signal.direction];
-              }
-            }
-            return next;
-          });
+          setSeenDirections(previous => [...new Set([
+            ...previous, ...(data as Snapshot).signals.map(signal => signal.direction),
+          ])]);
           setError(null);
         }
       } catch {
         if (!active) return;
         setSnapshot(null);
-        setEvidence({});
+        setSeenDirections([]);
         setError("신호 서버에 연결할 수 없습니다. 서버 실행과 주소를 확인해 주세요.");
       } finally {
         clearTimeout(timeout);
@@ -103,17 +94,17 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
       <Text style={styles.note}>itstId: {intersection.id}</Text>
       {snapshot?.data.mock && <Text style={styles.warning}>테스트용 합성 신호 · 실제 신호가 아닙니다</Text>}
       <ScrollView style={styles.signals}>
-        {!foreground ? <Text style={type.body}>앱으로 돌아오면 다시 조회합니다.</Text> : error ? <Text style={ui.error}>{error}</Text> : !snapshot ?
+        {!foreground ? <Text style={type.body}>앱으로 돌아오면 다시 조회해요.</Text> : error ? <Text style={ui.error}>{error}</Text> : !snapshot ?
           <Text style={type.body}>실시간 신호 조회 중…</Text> : snapshot.data.signals.length === 0 ?
-            Object.keys(evidence).length === 0 ? <Text style={type.body}>현재 보행 신호 정보가 없습니다. 다시 조회 중입니다.</Text> : null : null}
+            seenDirections.length === 0 ? <Text style={type.body}>현재 보행 신호 정보가 없어요. 다시 조회 중입니다.</Text> : null : null}
         {foreground && !error && snapshot &&
-            [...snapshot.data.signals, ...Object.keys(evidence)
+            [...snapshot.data.signals, ...seenDirections
               .filter(direction => !snapshot.data.signals.some(s => s.direction === direction))
               .map(direction => ({ direction, status: "unknown", remaining_seconds: null }))].map(signal => {
-              const usable = fresh && (signal.remaining_seconds !== null ||
+              const usable = fresh && !isInvalidSignalData(signal, snapshot.data) && (signal.remaining_seconds !== null ||
                 (snapshot.data.data_age_seconds !== null &&
                  snapshot.data.data_age_seconds + elapsed <= snapshot.data.max_age_seconds));
-              const { status, remaining } = displaySignal(signal, usable, elapsed, evidence[signal.direction], now);
+              const { status, remaining } = displaySignal(signal, usable, elapsed);
               const label = status === "green" ? "녹색" : status === "red" ? "적색" :
                 isInvalidSignalData(signal, snapshot.data) ? "invalid data" : "확인 불가";
               return <View key={signal.direction} style={styles.row}>

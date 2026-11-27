@@ -4,8 +4,9 @@ import {
   boardConnection, getBoardStatus, loadBoardConnection, reconcileCaptureSession, saveBoardConnection,
   startFieldCapture, stopFieldCapture, type BoardConnection, type BoardStatus,
 } from './fieldCapture';
-import { modelBytes, modelErrors, phoneModelBundle, transferPhoneModel } from './phoneModel';
+import { modelBytes, modelDateText, modelErrors, phoneModelBundle, transferPhoneModel } from './phoneModel';
 import { ActionButton } from './ActionButton';
+import { BoardInstaller } from './BoardInstaller';
 import { CapturePreview } from './CapturePreview';
 import { color, radius, type, ui } from './uiTheme';
 
@@ -14,7 +15,7 @@ const verdictLabels = { passable: '원활', blocked: '불가', hold: '보류' };
 const boardErrors: Record<string, string> = {
   camera_error: '카메라 연결을 확인해 주세요.',
   processing_error: '보드에서 프레임 처리가 중단됐습니다. 보드 로그를 확인해 주세요.',
-  phone_location_timeout: '휴대폰 위치 전송이 끊겨 촬영이 멈췄습니다.',
+  phone_location_timeout: '휴대폰 위치 전송이 끊겨 촬영이 멈췄어요.',
 };
 
 function locationStatus(status: BoardStatus) {
@@ -37,6 +38,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
   const [error, setError] = useState<string | null>(null);
   const [connectionFailure, setConnectionFailure] = useState<string | null>(null);
   const [testMode, setTestMode] = useState(false);
+  const [vehicleMode, setVehicleMode] = useState(false);
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const acting = useRef(false);
   const automaticTransfer = useRef(false);
@@ -120,10 +122,10 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
     return () => { mounted = false; clearTimeout(timer); };
   }, [connection, foreground, busy, editing, perform, installModel]);
 
-  function connect() {
+  function connect(nextAddress = address, nextToken = token) {
     Keyboard.dismiss();
     void perform(async () => {
-      const next = boardConnection(address, token);
+      const next = boardConnection(nextAddress, nextToken);
       const nextStatus = await getBoardStatus(next);
       await saveBoardConnection(next);
       automaticTransfer.current = false;
@@ -143,7 +145,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
       if (id) {
         await stopFieldCapture(connection, id);
       } else {
-        await startFieldCapture(connection, testMode);
+        await startFieldCapture(connection, testMode, vehicleMode && vehicleSupported ? 'vehicle' : 'auto');
       }
       setStatus(await getBoardStatus(connection));
     });
@@ -162,6 +164,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
   }
 
   const phoneModel = status?.phone_model;
+  const vehicleSupported = Boolean(status?.camera_modes?.includes('vehicle'));
   const offline = connectionFailure !== null;
   const modelActive = phoneModel?.phase === 'receiving' || phoneModel?.phase === 'preparing' || modelProgress !== null;
   const modelNeeded = Boolean(phoneModel && !status?.model_configured);
@@ -169,15 +172,18 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
   const pct = modelProgress === null ? null : Math.floor(modelProgress * 100 / modelBytes);
   const modelDescription = pct !== null ? `모델 파일 전송 ${pct}%`
     : phoneModel?.phase === 'receiving' ? '보드가 모델 파일을 받는 중'
-    : phoneModel?.phase === 'preparing' ? '보드에서 두 모델을 확인하고 있습니다. 몇 분 걸릴 수 있습니다.'
-    : phoneModel?.phase === 'ready' ? '이 보드에 모델을 설치했습니다.'
-    : !modelVersionMatches ? '보드와 앱에 설정된 모델 버전이 다릅니다.'
-    : phoneModel?.error ? modelErrors[phoneModel.error] ?? '보드 모델 설치를 다시 시도해 주세요.'
-    : '앱에 포함된 모델 파일을 보드에 설치합니다.';
+    : phoneModel?.phase === 'preparing' ? '보드에서 모델 준비 중 (몇 분 소요)'
+    : phoneModel?.phase === 'ready' ? `설치됨 · ${modelDateText(phoneModel.bundle_id)} 모델`
+    : !modelVersionMatches ? '보드와 앱의 모델 버전이 다릅니다.'
+    : phoneModel?.error ? modelErrors[phoneModel.error] ?? '모델 설치를 다시 시도해 주세요.'
+    : `앱 내장 ${modelDateText(phoneModelBundle)} 모델을 설치합니다.`;
 
   const canStop = Boolean(status?.session_id && status.state !== 'stopping');
   const canStart = Boolean(status && !status.session_id && !offline && !modelActive && !modelNeeded);
   const previewSession = status?.state === 'starting' || status?.state === 'running' ? status.session_id : null;
+  // While waiting, boards that support it stream the camera so the phone can aim it before capture.
+  // Stays mounted through short disconnects (it shows the last frame) so the layout does not jump.
+  const livePreview = Boolean(status?.standby_preview_supported && !status.session_id && !modelActive);
   const connectionLabel = offline ? status ? '보드 연결 끊김' : '보드 연결 실패'
     : status ? '보드 연결됨' : '보드 연결 확인 중';
   const connectionColor = offline ? color.textError : status ? color.textSuccess : color.muted;
@@ -192,24 +198,26 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
       <ConnectionHeading label={busy ? '보드 연결 확인 중' : error ? '보드 연결 실패' : connection ? '보드 주소 변경' : '보드 미연결'}
         tint={error ? color.textError : color.muted} />
       {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+      <BoardInstaller disabled={busy} onInstalled={result => { setAddress(result.url); connect(result.url, result.token); }} />
       <Text style={styles.label}>보드 주소</Text>
       <TextInput accessibilityLabel="보드 주소" value={address} onChangeText={value => { setAddress(value); setError(null); }} autoCapitalize="none"
         autoCorrect={false} keyboardType="url" placeholder="192.168.43.100:8765" placeholderTextColor={color.muted} selectionColor={color.accent}
         editable={!busy} style={styles.input} />
+      <BoardSetupGuide />
       <WifiSetupGuide />
       <Text style={styles.label}>연결 키</Text>
       <TextInput accessibilityLabel="연결 키" value={token} onChangeText={value => { setToken(value); setError(null); }} secureTextEntry
-        autoCapitalize="none" autoCorrect={false} editable={!busy} returnKeyType="done" onSubmitEditing={connect}
+        autoCapitalize="none" autoCorrect={false} editable={!busy} returnKeyType="done" onSubmitEditing={() => connect()}
         selectionColor={color.accent} style={styles.input} />
       <View style={styles.guide}>
         <Text accessibilityRole="header" style={styles.label}>연결 키 확인 방법</Text>
         {connection && <Text style={styles.note}>같은 보드의 주소만 바뀌었다면 기존 연결 키를 입력하세요.</Text>}
-        <Text style={styles.note}>보드에 연결한 터미널에서 아래 명령을 실행하세요. SSH로 접속해도 됩니다.</Text>
+        <Text style={styles.note}>보드에 연결한 터미널에서 아래 명령을 실행하세요. SSH로 접속해도 돼요.</Text>
         <Text selectable style={styles.command}>{`sudo grep '^RUBIK_FIELD_CONTROL_TOKEN=' /etc/rubik-field-capture.env`}</Text>
         <Text style={styles.note}>= 뒤의 값을 따옴표 없이 앱에 입력하세요. 명령 결과가 비어 있거나 접근 권한이 없으면 보드 관리자에게 현장 촬영 연결 키를 요청하세요.</Text>
       </View>
-      <Text style={styles.note}>새 보드에 모델이 필요하면 앱에 포함된 약 121MB를 전송합니다.</Text>
-      <Action label={busy ? '연결 확인 중' : '보드 연결'} onPress={connect} disabled={busy} />
+      <Text style={styles.note}>새 보드에 모델이 필요하면 앱에 포함된 약 {Math.round(modelBytes / 1e6)}MB를 보내요.</Text>
+      <Action label={busy ? '연결 확인 중' : '보드 연결'} onPress={() => connect()} disabled={busy} />
       {connection && <Action label="연결 변경 취소" onPress={() => { setAddress(connection.url); setToken(''); setEditing(false); setError(null); }} disabled={busy} secondary />}
     </View>}
     {connection && !editing && <>
@@ -220,13 +228,14 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
         <Text style={styles.note}>{status ? `${status.board_id} · ` : ''}{connection.url.replace('http://', '')}</Text>
         {connectionFailure && <>
           <Text style={styles.error}>{connectionFailure}</Text>
-          <Text style={styles.note}>{status ? '아래 수치는 마지막으로 받은 값입니다. ' : ''}보드 연결을 자동으로 다시 확인합니다.</Text>
+          <Text style={styles.note}>{status ? '아래는 마지막 수신 값 · ' : ''}자동으로 다시 연결합니다.</Text>
         </>}
       </View>
-      {offline && changeAddressAction}
       {status?.session_id && captureAction}
       {previewSession && <CapturePreview key={previewSession} connection={connection}
         ready={status?.camera_ready === true} online={!offline} active={foreground && !busy} />}
+      {livePreview && <CapturePreview key="standby" live connection={connection}
+        ready online={!offline} active={foreground && !busy} />}
       {status && <View style={styles.summary}>
         <StatusRow label="카메라" value={status.camera_ready ? `${status.frames}장 처리` : '대기'} />
         <StatusRow label="휴대폰 위치" value={locationStatus(status)} />
@@ -253,14 +262,25 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
         <View style={styles.modeText}>
           <Text style={styles.label}>테스트 모드</Text>
           <Text style={styles.note}>{status && !status.test_records_supported
-            ? '보드의 현장 촬영 서비스를 업데이트해 주세요.' : '사진·시각·GPS·판정·처리 시간을 촬영 세션에 저장합니다.'}</Text>
+            ? '보드 서비스 업데이트가 필요합니다.' : '사진·GPS·판정을 세션에 저장해요.'}</Text>
         </View>
         <Switch accessibilityLabel="테스트 모드" value={status?.session_id ? status.test_mode === true : testMode}
           trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface}
           onValueChange={setTestMode} disabled={busy || !canStart || !status?.test_records_supported} />
       </View>
+      {status && <View style={styles.mode}>
+        <View style={styles.modeText}>
+          <Text style={styles.label}>차량 모드</Text>
+          <Text style={styles.note}>{vehicleSupported
+            ? '노출을 짧게 고정해 흔들림·속도 흐림을 줄여요. 밝은 낮에 쓰세요. 어두우면 사진이 어둡거나 거칠어집니다.'
+            : '보드 서비스 업데이트가 필요합니다.'}</Text>
+        </View>
+        <Switch accessibilityLabel="차량 모드" value={status.session_id ? status.camera_mode === 'vehicle' : vehicleMode}
+          trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface}
+          onValueChange={setVehicleMode} disabled={busy || !canStart || !vehicleSupported} />
+      </View>}
       {!status?.session_id && captureAction}
-      {!offline && changeAddressAction}
+      {changeAddressAction}
     </>}
     <Action label="테스트 촬영 보관함" onPress={() => onOpenRecords(connection)} secondary />
     {!editing && error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
@@ -272,6 +292,33 @@ function ConnectionHeading({ label, tint }: { label: string; tint: string }) {
     <View style={[styles.stateDot, { backgroundColor: tint }]} />
     <Text accessibilityRole="header" accessibilityLiveRegion="polite"
       style={[styles.state, { color: tint }]}>{label}</Text>
+  </View>;
+}
+
+// New board: one install script sets up packages, code, service and the connection key.
+function BoardSetupGuide() {
+  const [expanded, setExpanded] = useState(false);
+  return <View style={styles.guide}>
+    <Pressable accessibilityRole="button" accessibilityLabel="새 보드 설치 방법" accessibilityState={{ expanded }}
+      onPress={() => setExpanded(value => !value)} style={({ pressed }) => [styles.guideToggle, pressed && ui.pressed]}>
+      <Text style={styles.guideTitle}>새 보드 설치 방법</Text>
+      <Text style={styles.note}>{expanded ? '접기' : '펼치기'}</Text>
+    </Pressable>
+    {!expanded && <Text style={styles.note}>휴대폰 설치가 안 될 때는 PC에서 설치 묶음의 스크립트 한 번으로 준비할 수 있어요.</Text>}
+    {expanded && <>
+      <Text style={styles.label}>1. 준비</Text>
+      <Text style={styles.note}>보드에 Ubuntu 24.04를 설치하고 인터넷(작업실 Wi-Fi 또는 이더넷)에 연결하세요. 원격으로 쓸 보드는 Tailscale에도 로그인하세요. C922 카메라를 USB-A에 연결합니다.</Text>
+      <Text style={styles.label}>2. 설치 묶음 만들기 (PC)</Text>
+      <Text style={styles.note}>팀에서 받은 rubik-field-setup-날짜.tar.gz가 있으면 건너뛰어도 돼요. 없으면 live_ped_nav 폴더에서 실행하세요.</Text>
+      <Text selectable style={styles.command}>{'python rubik_pi/board_setup/build_setup_bundle.py --board-code ../Rubik_Pi_3 --runtime ../Rubik_Pi_3/runtime/board_runtime/onnxruntime-qnn-1.23.0 --output ../output'}</Text>
+      <Text style={styles.label}>3. 보드로 복사하고 설치</Text>
+      <Text style={styles.note}>PC에서 보드로 복사한 뒤 보드 터미널(SSH)에서 실행하세요. 날짜와 보드 이름은 바꿔 입력합니다.</Text>
+      <Text selectable style={styles.command}>{'scp rubik-field-setup-20261127.tar.gz ubuntu@보드주소:'}</Text>
+      <Text selectable style={styles.command}>{'tar -xzf rubik-field-setup-20261127.tar.gz\ncd rubik-field-setup-20261127\nsudo ./install.sh --check\nsudo ./install.sh --board-id rubik-02'}</Text>
+      <Text style={styles.note}>스크립트가 Qualcomm 런타임과 Python 패키지를 설치하고 서비스를 등록합니다. 휴대폰 핫스팟을 함께 등록하려면 --hotspot 뒤에 핫스팟 이름을 붙이세요. 다시 실행하면 코드만 갱신하고 연결 키는 유지해요.</Text>
+      <Text style={styles.label}>4. 앱에서 연결</Text>
+      <Text style={styles.note}>마지막에 표시된 보드 주소와 연결 키를 위에 입력하세요. 앱이 내장 모델을 보내면 보드가 약 10분간 설치해요. 이 동안 보드 응답이 잠시 멈출 수 있으니 화면을 열어 두고 기다리세요.</Text>
+    </>}
   </View>;
 }
 
@@ -294,8 +341,8 @@ function WifiSetupGuide() {
       <Text selectable style={styles.command}>{'sudo nmcli --ask device wifi connect "Wi-Fi 이름"'}</Text>
       <Text style={styles.label}>3. 보드 주소 확인</Text>
       <Text selectable style={styles.command}>ip -4 -br address</Text>
-      <Text style={styles.note}>wlan0 같은 Wi-Fi 인터페이스의 IPv4에서 / 뒤 숫자는 빼고 포트 8765를 붙이세요. 예를 들어 192.168.43.100:8765를 입력합니다.</Text>
-      <Text style={styles.note}>두 기기가 인터넷에 연결되어 있고 같은 Tailscale 네트워크를 쓴다면 아래 명령으로 보드의 주소를 확인하세요. 이 경우에도 포트는 8765입니다.</Text>
+      <Text style={styles.note}>wlan0 같은 Wi-Fi 인터페이스의 IPv4에서 / 뒤 숫자는 빼고 포트 8765를 붙이세요. 예를 들어 192.168.43.100:8765를 입력해요.</Text>
+      <Text style={styles.note}>두 기기가 인터넷에 연결되어 있고 같은 Tailscale 네트워크를 쓴다면 아래 명령으로 보드의 주소를 확인하세요. 이 경우에도 포트는 8765예요.</Text>
       <Text selectable style={styles.command}>tailscale ip -4</Text>
     </>}
   </View>;

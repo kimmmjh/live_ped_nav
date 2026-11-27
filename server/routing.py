@@ -76,6 +76,9 @@ class WalkingGraph:
         self.alternative_notes = []
         # No dependency on the original NODE file: shared endpoint IDs define connectivity.
         with closing(self.connect()) as db:
+            self.grade_separated = set()
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='grade_separated_roads'").fetchone():
+                self.grade_separated = {identity for (identity,) in db.execute('SELECT road_id FROM grade_separated_roads')}
             self.has_facilities = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crosswalk_road_candidates'").fetchone() is not None
             if self.has_facilities:
                 self.signal_facility_counts = dict(db.execute(
@@ -113,6 +116,9 @@ class WalkingGraph:
                 [*cells, west, east, south, north]).fetchall()
         best = None
         for (identity,) in candidates:
+            # A 2D pin does not establish that the pedestrian is already on the upper or lower level.
+            if identity in self.grade_separated:
+                continue
             gap, fraction, xy = project(point, json.loads(self.edges[identity][4]))
             if best is None or gap < best['distance_m']:
                 best = dict(link_id=identity, fraction=fraction, coordinates=xy, distance_m=gap)

@@ -1,19 +1,26 @@
 import { Asset } from 'expo-asset';
 import { createUploadTask, FileSystemSessionType, FileSystemUploadType } from 'expo-file-system/legacy';
-import modelPart1 from '../assets/field-models/full-labels-20261124-part1.bin';
-import modelPart2 from '../assets/field-models/full-labels-20261124-part2.bin';
+import modelPart1 from '../assets/field-models/quarter-fast-20261126-part1.bin';
+import modelPart2 from '../assets/field-models/quarter-fast-20261126-part2.bin';
 import { preparePhoneModel, type BoardConnection, type PhoneModelStatus } from './fieldCapture';
 
-export const phoneModelBundle = 'sidewalk_cascade_full_labels_20261124';
+// Must match BUNDLE_ID and PARTS in Rubik_Pi_3/src/field_capture/phone_models.py.
+export const phoneModelBundle = 'sidewalk_quarter_fast_20261126';
 const modelParts = [
   { part: 1, size: 67108864, module: modelPart1 },
-  { part: 2, size: 54224332, module: modelPart2 },
+  { part: 2, size: 9023405, module: modelPart2 },
 ];
 export const modelBytes = modelParts.reduce((sum, item) => sum + item.size, 0);
 
+/** Shows a model version or bundle id by the update date it carries, e.g. "2026. 11. 25."; other names pass through. */
+export function modelDateText(version: string) {
+  const match = /(20\d{2})(\d{2})(\d{2})/.exec(version);
+  return match ? `${match[1]}. ${Number(match[2])}. ${Number(match[3])}.` : version;
+}
+
 export const modelErrors: Record<string, string> = {
   model_upload_interrupted: '모델 파일 전송이 끊겼습니다. 같은 네트워크에서 다시 시도해 주세요.',
-  phone_model_busy: '보드에서 이미 모델을 전송하거나 준비 중입니다.',
+  phone_model_busy: '보드에서 이미 모델을 받거나 준비하고 있어요.',
   capture_in_progress: '촬영을 중지한 뒤 모델을 설치해 주세요.',
   model_storage_full: '보드의 저장 공간이 부족합니다.',
   model_write_failed: '보드에 파일을 저장하지 못했습니다. 보드 저장소와 서비스 로그를 확인해 주세요.',
