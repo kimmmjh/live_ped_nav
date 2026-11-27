@@ -1,7 +1,7 @@
-import { baseUrl, fetchSignalApi } from './signalApi';
 import React, { useEffect, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 
+const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
 type Stats = { api_calls: number; mock: boolean };
 
 export function ApiCallCounter() {
@@ -25,7 +25,7 @@ export function ApiCallCounter() {
       controller = request;
       const timeout = setTimeout(() => request.abort(), 5000);
       try {
-        const response = await fetchSignalApi(`/health`, { signal: request.signal });
+        const response = await fetch(`${baseUrl}/health`, { signal: request.signal });
         const data = await response.json();
         if (!response.ok || !Number.isInteger(data.api_calls)) {
           throw new Error("Counter unavailable");

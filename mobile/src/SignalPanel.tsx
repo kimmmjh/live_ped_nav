@@ -1,13 +1,15 @@
-import { baseUrl, fetchSignalApi } from './signalApi';
 import React, { useEffect, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Intersection } from "./intersections";
-import { crossingSideNames } from "./routeCrossings";
-import { displaySignal, nextPollMs, isInvalidSignalData, unknownReason, type Snapshot } from "./signalTiming";
+import { displaySignal, nextPollMs, isInvalidSignalData, type Evidence, type Snapshot } from "./signalTiming";
+const directions: Record<string, string> = {
+  nt: "북", ne: "북동", et: "동", se: "남동", st: "남", sw: "남서", wt: "서", nw: "북서",
+};
+const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
 
 export function SignalPanel({ intersection, onClose }: { intersection: Intersection; onClose: () => void }) {
   const [snapshot, setSnapshot] = useState<{ data: Snapshot; received: number } | null>(null);
-  const [seenDirections, setSeenDirections] = useState<string[]>([]);
+  const [evidence, setEvidence] = useState<Record<string, Evidence>>({});
   const [error, setError] = useState<string | null>(baseUrl ? null :
     "mobile/.env.local에 EXPO_PUBLIC_SIGNAL_API_URL을 설정하고 Expo를 다시 시작해 주세요.");
   const [now, setNow] = useState(() => Date.now());
@@ -16,7 +18,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
   useEffect(() => {
     const subscription = AppState.addEventListener("change", state => {
       setSnapshot(null);
-      setSeenDirections([]);
+      setEvidence({});
       if (baseUrl) setError(null);
       setForeground(state === "active");
     });
@@ -34,7 +36,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
       const started = Date.now();
       let delay = 10000;
       try {
-        const response = await fetchSignalApi(`/signals/${encodeURIComponent(intersection.id)}`, {
+        const response = await fetch(`${baseUrl}/signals/${encodeURIComponent(intersection.id)}`, {
           signal: controller.signal,
         });
         const data = await response.json();
@@ -43,7 +45,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
           const retry = Number(data.retry_after);
           if (Number.isFinite(retry) && retry > 0) delay = Math.max(1000, retry * 1000);
           setSnapshot(null);
-          setSeenDirections([]);
+          setEvidence({});
           setError(typeof data.error === "string" ? data.error : "신호 조회에 실패했습니다.");
         } else if (data.id !== intersection.id || !Array.isArray(data.signals)) {
           throw new Error("Invalid response");
@@ -52,15 +54,24 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
           setSnapshot({ data, received: started });
           setNow(Date.now());
           delay = nextPollMs(data, Date.now() - started);
-          setSeenDirections(previous => [...new Set([
-            ...previous, ...(data as Snapshot).signals.map(signal => signal.direction),
-          ])]);
+          setEvidence(previous => {
+            const next = { ...previous };
+            for (const signal of (data as Snapshot).signals) {
+              if (!isInvalidSignalData(signal,data) && data.fresh && (signal.status === "red" || signal.status === "green") &&
+                  signal.remaining_seconds !== null && signal.remaining_seconds > 0) {
+                next[signal.direction] = { status: signal.status, expires: started + signal.remaining_seconds * 1000 };
+              } else if (signal.status !== "unknown") {
+                delete next[signal.direction];
+              }
+            }
+            return next;
+          });
           setError(null);
         }
       } catch {
         if (!active) return;
         setSnapshot(null);
-        setSeenDirections([]);
+        setEvidence({});
         setError("신호 서버에 연결할 수 없습니다. 서버 실행과 주소를 확인해 주세요.");
       } finally {
         clearTimeout(timeout);
@@ -93,24 +104,22 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
       <ScrollView style={styles.signals}>
         {!foreground ? <Text>앱으로 돌아오면 다시 조회합니다.</Text> : error ? <Text>{error}</Text> : !snapshot ?
           <Text>실시간 신호 조회 중…</Text> : snapshot.data.signals.length === 0 ?
-            seenDirections.length === 0 ? <Text>현재 보행 신호 정보가 없습니다. 다시 조회 중입니다.</Text> : null : null}
+            Object.keys(evidence).length === 0 ? <Text>현재 보행 신호 정보가 없습니다. 다시 조회 중입니다.</Text> : null : null}
         {foreground && !error && snapshot &&
-            [...snapshot.data.signals, ...seenDirections
+            [...snapshot.data.signals, ...Object.keys(evidence)
               .filter(direction => !snapshot.data.signals.some(s => s.direction === direction))
               .map(direction => ({ direction, status: "unknown", remaining_seconds: null }))].map(signal => {
-              const usable = fresh && !isInvalidSignalData(signal, snapshot.data) && (signal.remaining_seconds !== null ||
+              const usable = fresh && (signal.remaining_seconds !== null ||
                 (snapshot.data.data_age_seconds !== null &&
                  snapshot.data.data_age_seconds + elapsed <= snapshot.data.max_age_seconds));
-              const { status, remaining } = displaySignal(signal, usable, elapsed);
+              const { status, remaining } = displaySignal(signal, usable, elapsed, evidence[signal.direction], now);
               const color = status === "green" ? "#15803d" : status === "red" ? "#b91c1c" : "#64748b";
               const label = status === "green" ? "녹색" : status === "red" ? "적색" :
-                isInvalidSignalData(signal, snapshot.data) ? "신호 데이터 오류" : unknownReason(signal, snapshot.data, elapsed);
+                isInvalidSignalData(signal, snapshot.data) ? "invalid data" : "확인 불가";
               return <View key={signal.direction} style={styles.row}>
-                <Text>{crossingSideNames[signal.direction] ? `${crossingSideNames[signal.direction]}측 횡단보도 ` : ""}({signal.direction.toUpperCase()})</Text>
+                <Text>{directions[signal.direction] ?? signal.direction} ({signal.direction})</Text>
                 <View style={styles.signalValue}>
-                  <Text style={{ color, fontWeight: "700", textAlign: "right" }}>
-                    {label}{status !== "unknown" && (remaining === null ? " · 잔여시간 미제공" : ` · 약 ${Math.ceil(remaining)}초`)}
-                  </Text>
+                  <Text style={{ color, fontWeight: "700", textAlign: "right" }}>{label}{status !== "unknown" && remaining !== null ? ` · 약 ${Math.ceil(remaining)}초` : ""}</Text>
                 </View>
               </View>;
             })}
