@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {recentWalkSpeed} from '../mobile/src/walkingGuidance.ts';
-import {paceAdvice} from '../mobile/src/paceAdvice.ts';
+import {paceAdvice,holdPaceNotice} from '../mobile/src/paceAdvice.ts';
 const fix={latitude:37.5,longitude:127,accuracy:2,speed:1,timestamp:0};
 const samples=Array.from({length:81},(_,i)=>({...fix,timestamp:i*1000,speed:i<20?3:1}));
 assert.equal(recentWalkSpeed(samples,80000).speed,1,'Old speed falls outside last minute');
@@ -27,3 +27,11 @@ assert.equal(paceAdvice({...data,fresh:false},'nt',0,40,12,1.3),null);
 assert(check(13,30,0,1),'Exactly 250% is enough with the one-second margin');
 assert.equal(check(12.99,30,0,1),null);
 console.log('Pace advice: relaxed distance/speed limits, countdown expiry and 250% boundary passed');
+
+const notice={arrivalOnly:true,speedDetail:'순간 1.3 → 250% 3.25 m/s'};
+const held=holdPaceNotice(null,'crossing-a',notice,1000);
+assert.equal(holdPaceNotice(held,'crossing-a',null,30999),held,'Changing speed keeps the notice for 30 seconds');
+assert.equal(holdPaceNotice(held,'crossing-a',notice,2000),held,'Repeated eligibility does not restart the hold timer');
+assert.equal(holdPaceNotice(held,'crossing-a',null,31000),null,'Notice expires after 30 seconds');
+assert.equal(holdPaceNotice(held,'crossing-b',null,2000),null,'Passing a crossing clears its notice');
+assert.equal(holdPaceNotice(held,null,notice,2000),null,'Stopping guidance clears the notice');

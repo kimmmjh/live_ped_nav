@@ -24,3 +24,10 @@ export function assessPaceAdvice(data:Snapshot|undefined,direction:string|undefi
 export function paceAdvice(...args:Parameters<typeof assessPaceAdvice>) {
   return assessPaceAdvice(...args).advice;
 }
+
+export type HeldPaceNotice = { key:string; until:number; arrivalOnly:boolean; speedDetail:string };
+export function holdPaceNotice(previous:HeldPaceNotice|null,key:string|null,notice:{arrivalOnly:boolean;speedDetail:string}|null,now:number):HeldPaceNotice|null {
+  if(!key) return null;
+  if(previous?.key===key&&now<previous.until) return previous;
+  return notice?{key,until:now+30000,...notice}:null;
+}

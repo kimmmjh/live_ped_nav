@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import ts from '../mobile/node_modules/typescript/lib/typescript.js';
 const source = readFileSync(new URL('../mobile/src/routeCrossings.ts', import.meta.url), 'utf8');
+const matches = JSON.parse(readFileSync(new URL('../mobile/assets/intersection_signal_matches.json', import.meta.url),'utf8'));
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
+  .replace("import signalMatches from '../assets/intersection_signal_matches.json';", `const signalMatches = ${JSON.stringify(matches)};`)
   .replace("'./walkingGuidance'", JSON.stringify(pathToFileURL(new URL('../mobile/src/walkingGuidance.ts', import.meta.url).pathname).href));
 const { clockwiseDirection, routeCrossings, crossingDirection, crossingMatch, groupSignalCrossings, uniqueSignalMarkers } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const center = [126.94, 37.57];
@@ -141,3 +143,26 @@ console.log('Yangji Building: actual 4.78m facility offset is included at 5m');
 assert.ok(crossings[0].crossingLengthMeters > 10, 'Tagged full crossing geometry supplies length');
 assert.equal(yangji[0].crossingLengthMeters, undefined, 'Facility direction tangent must never supply crossing length');
 assert.equal(groupSignalCrossings([crossings[0],crossings[0]],{[crossings[0].intersection.id]:{data:eastSignal}})[0].crossingLengthMeters,undefined,'Ambiguous grouped geometry does not provide a length');
+
+// Ibis Hotel has two identical named catalog points. Only the verified ID should win.
+const ibisCatalog = JSON.parse(readFileSync(new URL('../mobile/assets/intersections.json',import.meta.url),'utf8')).locations;
+const ibisPoint=[127.0574534076128,37.50533343884295];
+const ibisRoute={coordinates:[[ibisPoint[0]-.0001,ibisPoint[1]],[ibisPoint[0]+.0001,ibisPoint[1]]],crosswalks:[],crosswalk_candidates:[{
+  id:'06-0000009615',longitude:ibisPoint[0],latitude:ibisPoint[1],intersection_name:'이비스호텔',has_signal:1,along_m:8,status:'unverified'
+}]};
+const ibisCrossing=routeCrossings(ibisRoute,ibisCatalog)[0];
+assert.equal(ibisCrossing.intersection.id,'4165','Verified live-signal ID resolves the duplicate hotel records');
+assert.equal(ibisCrossing.hasSignal,true);
+assert(crossingDirection(ibisCrossing,{signals:[{direction:'et',raw_state:'stop-And-Remain'},{direction:'wt',raw_state:'stop-And-Remain'}]}),'Matched hotel crossing can resolve the returned direction');
+const extra={...ibisCatalog.find(p=>p.id==='4165'),id:'unverified-extra'};
+assert.equal(routeCrossings(ibisRoute,[...ibisCatalog,extra])[0].intersection,undefined,'A new ambiguous ID must not be silently overridden');
+const shifted=ibisCatalog.map(p=>p.id==='65534'?{...p,latitude:p.latitude+.00003}:p);
+assert.equal(routeCrossings(ibisRoute,shifted)[0].intersection,undefined,'Override does not apply to physically separate candidate positions');
+
+for (const group of matches.groups.filter(g=>g.preferredId)) {
+  const point=group.locations[0];
+  const line=[[point.longitude-.0001,point.latitude],[point.longitude+.0001,point.latitude]];
+  const fixture={coordinates:line,crosswalks:[],crosswalk_candidates:[{id:'fixture',longitude:point.longitude,latitude:point.latitude,
+    intersection_name:group.name,has_signal:1,along_m:1,status:'unverified'}]};
+  assert.equal(routeCrossings(fixture,group.locations)[0].intersection?.id,group.preferredId,group.name);
+}
