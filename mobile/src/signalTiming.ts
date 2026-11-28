@@ -37,12 +37,12 @@ export function unknownReason(signal: Signal, data: Snapshot, elapsed: number, e
   return "유효한 신호 상태를 확인할 수 없음";
 }
 
-export function displaySignal(signal: Signal, fresh: boolean, elapsed: number, evidence: Evidence | undefined, now: number) {
+export function displaySignal(signal: Signal, fresh: boolean, elapsed: number, evidence: Evidence | undefined, now: number, pending = false) {
   const remaining = signal.remaining_seconds === null ? null : Math.max(0, signal.remaining_seconds - elapsed);
   if (fresh && (signal.status === "red" || signal.status === "green") && (remaining === null || remaining > 0)) {
     return { status: signal.status, remaining };
   }
-  if (evidence && now >= evidence.expires && now < evidence.expires + graceMs) {
+  if (evidence && now >= evidence.expires && (pending || now < evidence.expires + graceMs)) {
     return { status: evidence.status === "green" ? "red" : "green", remaining: null };
   }
   return { status: "unknown", remaining: null };

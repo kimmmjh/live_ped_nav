@@ -25,7 +25,7 @@ def crossing_options(graph, payload):
     for step in steps: positions.append(positions[-1]+cumulative(graph.segment(*step))[-1])
     grouped=defaultdict(list)
     for f in route['crosswalk_candidates']:
-        if f['has_signal']==1 and f['tgis_intersection_id'] and f['distance_m']<=5:
+        if f['has_signal']==1 and f['tgis_intersection_id']:
             grouped[f['tgis_intersection_id']].append(f)
     results=[]; deadline=time.monotonic()+4
     for identity,facilities in grouped.items():
@@ -47,7 +47,7 @@ def crossing_options(graph, payload):
                 upper_bound=min(400,original['distance_m']*3+50))
             if any(alternate[k]['distance_m']>2 for k in ('snapped_origin','snapped_destination')): continue
             if distance(source,alternate['coordinates'][0])>2 or distance(target,alternate['coordinates'][-1])>2: continue
-            other=[f for f in alternate['crosswalk_candidates'] if f['has_signal']==1 and f['distance_m']<=5]
+            other=[f for f in alternate['crosswalk_candidates'] if f['has_signal']==1]
             if len({f['id'] for f in other})!=2 or any(f['tgis_intersection_id']!=identity for f in other): continue
             if {f['id'] for f in other}&{f['id'] for f in facilities}: continue
             # Four distinct facilities, two connected routes between the same corners.

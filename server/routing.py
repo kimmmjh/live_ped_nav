@@ -81,7 +81,7 @@ class WalkingGraph:
                 self.signal_facility_counts = dict(db.execute(
                     'SELECT tgis_intersection_id, COUNT(*) FROM crosswalk_facilities WHERE has_signal=1 GROUP BY tgis_intersection_id'))
                 for road_id, fraction, facility_id in db.execute(
-                        'SELECT road_id,fraction,facility_id FROM crosswalk_road_candidates WHERE distance_m<=5'):
+                        "SELECT road_id,fraction,facility_id FROM crosswalk_road_candidates WHERE distance_m<=5 OR status='crossing_edge'"):
                     self.crossing_positions[road_id].append((fraction, facility_id))
             for identity, u, v, length, crosswalk, raw in db.execute(
                     'SELECT id,bgng_lnkg_id,end_lnkg_id,lnkg_len,crswk,coordinates FROM roads'):
@@ -205,9 +205,20 @@ class WalkingGraph:
             for offset in range(0, len(identities), 500):
                 chunk = identities[offset:offset + 500]
                 for row in db.execute(f"""SELECT f.id, f.intersection_name, f.has_signal,
-                    f.longitude, f.latitude, f.tgis_intersection_id, c.road_id, c.distance_m, c.fraction, c.rank
+                    f.longitude, f.latitude, f.tgis_intersection_id, c.road_id, c.distance_m, c.fraction, c.rank, c.status, c.projected_longitude, c.projected_latitude
                     FROM crosswalk_road_candidates c JOIN crosswalk_facilities f ON f.id=c.facility_id
-                    WHERE c.road_id IN ({','.join('?' for _ in chunk)})""", chunk):
+                    JOIN roads route_road ON route_road.id=c.road_id
+                    WHERE c.road_id IN ({','.join('?' for _ in chunk)})
+                      AND (c.distance_m<=5 OR c.status='crossing_edge')
+                      AND (route_road.crswk=1 OR NOT EXISTS (
+                        SELECT 1 FROM crosswalk_road_candidates other
+                        JOIN roads other_road ON other_road.id=other.road_id
+                        WHERE other.facility_id=c.facility_id AND (
+                          other_road.crswk=1 OR
+                          (c.fraction IN (0,1) AND other.fraction BETWEEN 0.05 AND 0.95
+                           AND other.distance_m<=c.distance_m)
+                        )
+                      ))""", chunk):
                     matches[row['road_id']].append(dict(row))
         candidates, along = {}, 0.0
         for link in links:
@@ -217,6 +228,8 @@ class WalkingGraph:
                 fraction = candidate['fraction']
                 if not min(a, b) <= fraction <= max(a, b):
                     continue
+                if candidate['status'] == 'crossing_edge':
+                    candidate = {**candidate, 'edge_point': [candidate['projected_longitude'], candidate['projected_latitude']]}
                 candidate = {**candidate, 'along_m': along + abs(fraction - a) * full_length,
                              'status': 'unverified',
                              'signal_facility_count': self.signal_facility_counts.get(candidate['tgis_intersection_id'], 0)}

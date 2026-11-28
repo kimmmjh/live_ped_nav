@@ -35,7 +35,7 @@ export function MapSettings({ preferences, onChangePreferences, preferencesError
           <View style={styles.row}>
             <View style={styles.description}>
               <Text style={styles.label}>테스트 모드</Text>
-              <Text style={styles.note}>안내 화면에 GPS 테스트 버튼을 표시합니다.</Text>
+              <Text style={styles.note}>GPS 테스트 버튼과 지도 원본 횡단보도 점을 표시합니다. 확대해서 확인하세요. 주황색은 후보 있음, 분홍색은 후보 없음입니다.</Text>
             </View>
             <Switch accessibilityLabel="테스트 모드" value={testModeEnabled} onValueChange={onChangeTestMode}
               trackColor={{ false: '#cbd5e1', true: '#7c3aed' }} />

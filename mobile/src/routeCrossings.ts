@@ -9,6 +9,7 @@ const directions = Object.keys(directionNames);
 // Facility points must lie on the selected route, allowing a small coordinate tolerance.
 export const facilityPassToleranceMeters = 5;
 export type RouteCrossing = {
+  displayCoordinates?: Coord[];
   crossingLengthMeters?: number; key: string; coordinates: Coord[]; center: Coord; along: number; endAlong: number;
   source?: 'facility_candidate'; facilityName?: string; hasSignal?: boolean; candidateCount?: number; signalFacilityCount?: number;
   intersection?: Intersection; direction?: string;
@@ -90,12 +91,14 @@ export function routeCrossings(route: WalkingRoute | undefined, catalog: Interse
     }
     lines.push([...line]);
   }
+  const representedFacilities = new Set<string>();
   const tagged: RouteCrossing[] = lines.map((line, index) => {
     const a = line[0], b = line.at(-1)!;
     const center: Coord = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const facility = (route.crosswalk_candidates ?? []).filter(p =>
-      projectProgress([p.longitude, p.latitude], line).gap <= facilityPassToleranceMeters
+      projectProgress(p.edge_point ?? [p.longitude, p.latitude], line).gap <= facilityPassToleranceMeters
     ).sort((x, y) => meters(center, [x.longitude, x.latitude]) - meters(center, [y.longitude, y.latitude]))[0];
+    if (facility) representedFacilities.add(facility.id);
     const intersection = matchIntersection(center, catalog, facility?.intersection_name);
     return { crossingLengthMeters: line.slice(1).reduce((sum,p,i)=>sum+meters(line[i],p),0), key: `crossing-${index}`, coordinates: line, center, hasSignal: facility?.has_signal === 1,
       signalFacilityCount: facility?.signal_facility_count,
@@ -103,10 +106,10 @@ export function routeCrossings(route: WalkingRoute | undefined, catalog: Interse
       direction: intersection ? clockwiseDirection(line, [intersection.longitude, intersection.latitude]) : undefined };
   });
   const points = (route.crosswalk_candidates ?? []).filter(point =>
-    projectProgress([point.longitude, point.latitude], route.coordinates).gap <= facilityPassToleranceMeters &&
-    !tagged.some(crossing => projectProgress([point.longitude, point.latitude], crossing.coordinates).gap <= 8)
+    projectProgress(point.edge_point ?? [point.longitude, point.latitude], route.coordinates).gap <= facilityPassToleranceMeters &&
+    !representedFacilities.has(point.id)
   ).map(point => {
-    const projection = projectProgress([point.longitude, point.latitude], route.coordinates);
+    const projection = projectProgress(point.edge_point ?? [point.longitude, point.latitude], route.coordinates);
     const coordinates = routeTangent(route.coordinates, projection.along);
     const intersection = matchIntersection([point.longitude, point.latitude], catalog, point.intersection_name);
     const direction = intersection ? clockwiseDirection(coordinates, [intersection.longitude, intersection.latitude]) : undefined;

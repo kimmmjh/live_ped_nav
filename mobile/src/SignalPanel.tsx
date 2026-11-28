@@ -1,13 +1,19 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Intersection } from "./intersections";
 import { displaySignal, nextPollMs, isInvalidSignalData, type Evidence, type Snapshot } from "./signalTiming";
-const directions: Record<string, string> = {
-  nt: "북", ne: "북동", et: "동", se: "남동", st: "남", sw: "남서", wt: "서", nw: "북서",
-};
+import { useIntersectionCrossings } from './useIntersectionCrossings';
+import { mapCrossingSignals, type MapCrossingSignal } from './mapCrossingSignals';
+import { directionNames } from './routeCrossings';
+import { crossingDisplay } from './crossingDisplay';
 const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
 
-export function SignalPanel({ intersection, onClose }: { intersection: Intersection; onClose: () => void }) {
+export function SignalPanel({ intersection, onClose, selectedKey, onShowAll, onLayerChange }: {
+  intersection: Intersection; onClose: () => void; selectedKey:string|null; onShowAll:()=>void;
+  onLayerChange:(layer:{id:string;lines:MapCrossingSignal[]})=>void;
+}) {
+  const [pending,setPending]=useState(false);
+  const physical=useIntersectionCrossings(intersection);
   const [snapshot, setSnapshot] = useState<{ data: Snapshot; received: number } | null>(null);
   const [evidence, setEvidence] = useState<Record<string, Evidence>>({});
   const [error, setError] = useState<string | null>(baseUrl ? null :
@@ -31,6 +37,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController;
     const poll = async () => {
+      if(active)setPending(true);
       controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15000);
       const started = Date.now();
@@ -75,6 +82,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
         setError("신호 서버에 연결할 수 없습니다. 서버 실행과 주소를 확인해 주세요.");
       } finally {
         clearTimeout(timeout);
+        if(active)setPending(false);
         if (active) timer = setTimeout(poll, delay);
       }
     };
@@ -88,8 +96,20 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
     };
   }, [intersection.id, foreground]);
 
-  const elapsed = snapshot ? Math.max(0, (now - snapshot.received) / 1000) : 0;
-  const fresh = !!snapshot?.data.fresh;
+  const lines=useMemo(()=>mapCrossingSignals(physical?.crossings??[],foreground&&!error?snapshot:null,evidence,now,pending),[physical,foreground,error,snapshot,evidence,now,pending]);
+  useEffect(()=>{onLayerChange({id:intersection.id,lines});},[intersection.id,lines,onLayerChange]);
+  const multiple=(snapshot?.data.signals.length??0)>1;
+  const chosen=multiple?lines.find(line=>line.crossing.key===selectedKey):undefined;
+  const overview=(snapshot?.data.signals??[]).map((signal,index)=>{
+    const invalid=isInvalidSignalData(signal,snapshot!.data);
+    const elapsed=Math.max(0,(now-snapshot!.received)/1000);
+    const usable=foreground&&!error&&snapshot!.data.fresh&&!invalid&&(signal.remaining_seconds!==null||
+      (snapshot!.data.data_age_seconds!==null&&snapshot!.data.data_age_seconds+elapsed<=snapshot!.data.max_age_seconds));
+    const shown=displaySignal(signal,usable,elapsed,invalid?undefined:evidence[signal.direction],now,pending);
+    return {key:signal.direction,label:directionNames[signal.direction]??`신호 ${index+1}`,...shown,invalid};
+  });
+  const rows=chosen?[{key:chosen.crossing.key,label:`${crossingDisplay(chosen.crossing).label} · ${crossingDisplay(chosen.crossing).axis}`,
+    status:chosen.status,remaining:chosen.remaining,invalid:chosen.invalid}]:overview;
 
   return (
     <View style={styles.panel}>
@@ -100,29 +120,23 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
         </Pressable>
       </View>
       <Text style={styles.note}>itstId: {intersection.id}</Text>
+      {chosen&&<Text style={styles.orientation}>↑ 북쪽 · 지도와 같은 방향</Text>}
+      {physical?.error&&<Text style={styles.note}>{physical.error}</Text>}
       {snapshot?.data.mock && <Text style={styles.warning}>테스트용 합성 신호 · 실제 신호가 아닙니다</Text>}
       <ScrollView style={styles.signals}>
         {!foreground ? <Text>앱으로 돌아오면 다시 조회합니다.</Text> : error ? <Text>{error}</Text> : !snapshot ?
           <Text>실시간 신호 조회 중…</Text> : snapshot.data.signals.length === 0 ?
             Object.keys(evidence).length === 0 ? <Text>현재 보행 신호 정보가 없습니다. 다시 조회 중입니다.</Text> : null : null}
-        {foreground && !error && snapshot &&
-            [...snapshot.data.signals, ...Object.keys(evidence)
-              .filter(direction => !snapshot.data.signals.some(s => s.direction === direction))
-              .map(direction => ({ direction, status: "unknown", remaining_seconds: null }))].map(signal => {
-              const usable = fresh && (signal.remaining_seconds !== null ||
-                (snapshot.data.data_age_seconds !== null &&
-                 snapshot.data.data_age_seconds + elapsed <= snapshot.data.max_age_seconds));
-              const { status, remaining } = displaySignal(signal, usable, elapsed, evidence[signal.direction], now);
-              const color = status === "green" ? "#15803d" : status === "red" ? "#b91c1c" : "#64748b";
-              const label = status === "green" ? "녹색" : status === "red" ? "적색" :
-                isInvalidSignalData(signal, snapshot.data) ? "invalid data" : "확인 불가";
-              return <View key={signal.direction} style={styles.row}>
-                <Text>{directions[signal.direction] ?? signal.direction} ({signal.direction})</Text>
-                <View style={styles.signalValue}>
-                  <Text style={{ color, fontWeight: "700", textAlign: "right" }}>{label}{status !== "unknown" && remaining !== null ? ` · 약 ${Math.ceil(remaining)}초` : ""}</Text>
-                </View>
-              </View>;
-            })}
+        {chosen&&<View style={styles.header}>
+          <Text style={styles.note}>선택한 횡단보도</Text>
+          {chosen&&<Pressable accessibilityRole="button" onPress={onShowAll} style={styles.close}><Text>전체 보기</Text></Pressable>}
+        </View>}
+        {rows.map(row=><View key={row.key} style={styles.row}>
+          <View style={styles.direction}><Text style={styles.directionTitle}>{row.label}</Text></View>
+          <View style={styles.signalValue}><Text style={{fontSize:20,fontWeight:'700',color:row.status==='green'?'#15803d':row.status==='red'?'#b91c1c':'#64748b'}}>
+            {row.status==='green'?'녹색':row.status==='red'?'적색':row.invalid?'invalid data':'확인 불가'}
+          </Text>{row.status!=='unknown'&&row.remaining!==null&&<Text style={styles.directionTitle}>{Math.ceil(row.remaining)}초 후 전환</Text>}</View>
+        </View>)}
       </ScrollView>
     </View>
   );
@@ -137,5 +151,7 @@ const styles = StyleSheet.create({
   warning: { color: "#b45309", fontWeight: "700", marginVertical: 6 },
   signals: { maxHeight: 220, marginVertical: 8 },
   row: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 10 },
+  orientation: {fontSize:13,fontWeight:"600",color:"#475569",marginTop:8},
+  direction: {flex:1}, directionTitle: {fontSize:14,lineHeight:23,color:"#334155"},
   signalValue: { flex: 1, marginLeft: 16, alignItems: "flex-end" },
 });
