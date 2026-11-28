@@ -16,6 +16,7 @@ import { WalkabilityLegend, walkabilityAppearance } from "./src/WalkabilityLegen
 import { useWalkability, useWalkabilityPreference } from "./src/useWalkability";
 import { useCaptureMonitor } from "./src/useCaptureMonitor";
 import { useForegroundWalk } from "./src/useForegroundWalk";
+import { GpsMapIndicator } from "./src/GpsMapIndicator";
 import { hasBundledInvite, inviteCode, redeemBundledInvite, redeemInvite } from "./src/signalApi";
 
 import { currentLocationPlace } from "./src/currentLocation";
@@ -374,14 +375,13 @@ function WalkMap() {
   const walkabilityMessage = !currentWalkLayer ? '보행로를 불러오는 중…'
     : loadError ? '보행로를 불러오지 못했습니다.'
     : layer.status !== 'ready' ? '지도를 확대하면 통행 상태를 볼 수 있어요.'
-    : !lines.length ? '이 화면에 보행로가 없습니다.'
+    : !lines.length ? undefined
     : walkability.status === 'unsupported' ? '연결한 서버에 통행 상태 조회가 아직 열려 있지 않습니다.'
     : walkability.status === 'unauthorized' ? '서버 접속 등록을 확인해 주세요.'
     : walkability.status === 'unavailable' ? '서버의 통행 상태를 잠시 사용할 수 없습니다.'
     : walkability.status === 'incompatible' ? '서버와 앱의 보행망 버전이 다릅니다.'
     : walkability.status === 'error' ? '통행 상태를 불러오지 못했습니다.'
-    : walkability.status === 'loading' ? '통행 상태를 불러오는 중…'
-    : !walkabilityLines.length ? '이 화면에 확인된 통행 정보가 없어요.' : undefined;
+    : walkability.status === 'loading' ? '통행 상태를 불러오는 중…' : undefined;
 
   const clearRoute = () => {
     Keyboard.dismiss(); setOrigin(null); setDestination(null); setSelected(null);
@@ -498,8 +498,7 @@ function WalkMap() {
         {guiding && testing && position?.key === guideKey && <NaverMapMarkerOverlay
           latitude={position.fix.latitude} longitude={position.fix.longitude} width={22} height={28}
           tintColor={color.route} caption={{ text: testing ? "가상 위치" : "현재 위치", textSize: 12 }} />}
-        {gpsFix && <NaverMapMarkerOverlay latitude={gpsFix.latitude} longitude={gpsFix.longitude}
-          width={22} height={28} tintColor="#0891b2" caption={{ text: "현재 위치", textSize: 12 }} />}
+        {gpsFix && <GpsMapIndicator fix={gpsFix} />}
         {origin && <NaverMapMarkerOverlay latitude={origin.latitude} longitude={origin.longitude}
           tintColor="#16a34a" caption={{ text: "출발", textSize: 14 }} />}
         {destination && <NaverMapMarkerOverlay latitude={destination.latitude} longitude={destination.longitude}
@@ -586,7 +585,7 @@ function WalkMap() {
           <Text style={type.body}>{message}</Text>
         </View>
       )}
-      {showWalkabilityLayer && !settingsOpen && <WalkabilityLegend message={walkabilityMessage}
+      {showWalkabilityLayer && !settingsOpen && (walkabilityMessage || walkabilityLines.length > 0) && <WalkabilityLegend message={walkabilityMessage}
         truncated={walkability.status === 'ready' && walkability.truncated}
         cached={walkability.status === 'ready' && walkability.cached} selected={selectedWalkability} guiding={guiding}
         onClose={() => setSelectedWalkabilityId(undefined)} />}
