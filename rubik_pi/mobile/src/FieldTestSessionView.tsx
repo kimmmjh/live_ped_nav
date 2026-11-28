@@ -33,6 +33,7 @@ const lineLegend = [
 const severity = { passable: 0, none: 1, hold: 2, blocked: 3 };
 type PinVerdict = keyof typeof pinSymbols;
 const fullTime = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'medium' });
+const sessionDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium' });
 const clock = new Intl.DateTimeFormat('ko-KR', { timeStyle: 'medium' });
 const emptyRecords: FieldTestRecord[] = [];
 const emptyMatches = new Map<string, WalkwayMatch>();
@@ -301,16 +302,26 @@ export function FieldTestSessionView({ session, connection, onBack }: {
   const hasCompletedCopy = total > 0 && savedCount === total;
   return <View style={styles.flex}>
     <View style={[styles.flex, selected && styles.hidden]}>
-      <View style={styles.header}>
+      <View style={styles.sessionHeader}>
         <ActionButton variant="secondary" label="세션 목록" onPress={onBack} />
-        <Text style={styles.boardId}>{session.board_id}</Text>
+        <View style={styles.sessionHeading} accessible accessibilityRole="header"
+          accessibilityLabel={`${fullTime.format(session.first_captured_at_ms)}, ${session.board_id}`}>
+          <Text style={styles.sessionTimestamp} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {sessionDate.format(session.first_captured_at_ms)}
+          </Text>
+          <Text style={styles.sessionTimestamp} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {clock.format(session.first_captured_at_ms)}
+          </Text>
+          <Text style={type.note} numberOfLines={1}>{session.board_id}</Text>
+        </View>
+        {connection && <ActionButton label="저장" accessibilityLabel="세션 전체 저장"
+          disabled={!records?.length || saving || hasCompletedCopy} onPress={() => void saveSession()} />}
       </View>
-      <Text style={styles.title} accessibilityRole="header">{fullTime.format(session.first_captured_at_ms)}</Text>
       <View style={styles.meta}>
         <Text style={styles.note}>사진 {total}장 · 위치 {session.located_count}장</Text>
-        {connection && <ActionButton disabled={!records?.length || saving || hasCompletedCopy}
-          label={hasCompletedCopy ? '휴대폰에 저장됨' : saving ? `저장 중 ${savedCount ?? 0}/${total}` : '세션 전체 저장'}
-          onPress={() => void saveSession()} />}
+        {connection && (saving || hasCompletedCopy) && <Text style={styles.note} accessibilityLiveRegion="polite">
+          {hasCompletedCopy ? '휴대폰에 저장됨' : `저장 중 ${savedCount ?? 0}/${total}`}
+        </Text>}
       </View>
       {saveError && <Text style={styles.error} accessibilityRole="alert">{saveError} 다시 누르면 이어서 저장해요.</Text>}
       {links.length > 0 && <Text style={styles.note}>{linkSummary}</Text>}
@@ -573,10 +584,12 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   hidden: { display: 'none' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 },
+  sessionHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 },
+  sessionHeading: { flex: 1, minWidth: 0 },
+  sessionTimestamp: { ...type.title, ...type.number, fontSize: 17, lineHeight: 22 },
   title: { ...type.title, ...type.number },
   meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
   note: type.note,
-  boardId: { ...type.note, flexShrink: 1, textAlign: 'right' },
   value: { ...type.label, ...type.number },
   mapPanel: { ...ui.card, position: 'relative', flex: 1.2, minHeight: 162, overflow: 'hidden' },
   fitButton: { position: 'absolute', top: 8, right: 8 },

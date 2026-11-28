@@ -25,7 +25,6 @@ export type QualcommStatus = {
 };
 
 export const setupSizeMB = Math.round(setupBundleBytes / 1e6);
-const EXIT = '__RUBIK_EXIT:';
 const DONE = /__RUBIK_DONE:(\d+)/;
 const ARCHIVE = 'rubik-field-setup.tar.gz';
 const FOLDER = 'rubik-field-setup';
@@ -53,7 +52,7 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 // Install output shown in the app never includes the connection key.
 const visibleLines = (text: string) => text.split('\n').map(line => line.trimEnd())
-  .filter(line => line && !line.startsWith('RUBIK_FIELD_SETUP_RESULT') && !line.startsWith(EXIT) && !DONE.test(line)
+  .filter(line => line && !line.startsWith('RUBIK_FIELD_SETUP_RESULT') && !DONE.test(line)
     && !/\b[0-9a-f]{64}\b/.test(line));
 
 function friendly(error: unknown) {
@@ -65,16 +64,8 @@ function friendly(error: unknown) {
   return message;
 }
 
-// iOS NMSSH returns the output without the remote exit status.
-async function runSetupCommand(id: string, command: string, timeoutSeconds = 60) {
-  const { output } = await BoardSsh.exec(id, `${command}\necho "${EXIT}$?"`, timeoutSeconds);
-  const marker = output.lastIndexOf(EXIT);
-  const code = marker < 0 ? -1 : Number.parseInt(output.slice(marker + EXIT.length), 10);
-  return { code, output: marker < 0 ? output : output.slice(0, marker) };
-}
-
 async function readQualcommStatus(id: string): Promise<QualcommStatus> {
-  const { code, output } = await runSetupCommand(id, [
+  const { code, output } = await BoardSsh.exec(id, [
     'command -v dpkg-query >/dev/null 2>&1 || exit 1',
     `for package in ${qualcommPackages.join(' ')}; do`,
     '  version=missing',
@@ -144,7 +135,7 @@ export async function installBoard(
     try { BoardSsh.disconnect(id); } catch { /* already closed */ }
     id = (await BoardSsh.connect(host, 22, username, request.password)).id;
   };
-  const run = (command: string, timeoutSeconds = 60) => runSetupCommand(id, command, timeoutSeconds);
+  const run = (command: string, timeoutSeconds = 60) => BoardSsh.exec(id, command, timeoutSeconds);
   const cleanupSecrets = () => run(`rm -f "$HOME/${PASSWORD_FILE}" "$HOME/${ASKPASS}"`).catch(() => undefined);
 
   try {

@@ -198,7 +198,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
       <ConnectionHeading label={busy ? '보드 연결 확인 중' : error ? '보드 연결 실패' : connection ? '보드 주소 변경' : '보드 미연결'}
         tint={error ? color.textError : color.muted} />
       {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      <BoardInstaller disabled={busy} initialHost={connection?.url.match(/^http:\/\/([\d.]+):/)?.[1]}
+      <BoardInstaller disabled={busy} initiallyExpanded={!connection} initialHost={connection?.url.match(/^http:\/\/([\d.]+):/)?.[1]}
         onInstalled={result => { setAddress(result.url); connect(result.url, result.token); }} />
       <Text style={styles.label}>보드 주소</Text>
       <TextInput accessibilityLabel="보드 주소" value={address} onChangeText={value => { setAddress(value); setError(null); }} autoCapitalize="none"

@@ -23,12 +23,13 @@ function KeepScreenOn() {
 }
 
 /** Installs the field-capture service on a fresh board over SSH, then hands the connection back. */
-export function BoardInstaller({ onInstalled, disabled, initialHost = '' }: {
+export function BoardInstaller({ onInstalled, disabled, initialHost = '', initiallyExpanded = false }: {
   onInstalled: (result: SetupResult) => void;
   disabled?: boolean;
   initialHost?: string;
+  initiallyExpanded?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const [host, setHost] = useState(initialHost);
   const [username, setUsername] = useState('ubuntu');
   const [password, setPassword] = useState('');
@@ -83,9 +84,9 @@ export function BoardInstaller({ onInstalled, disabled, initialHost = '' }: {
 
   return <View style={styles.box}>
     {running && <KeepScreenOn />}
-    <Pressable accessibilityRole="button" accessibilityLabel="휴대폰으로 새 보드 설치" accessibilityState={{ expanded }}
+    <Pressable accessibilityRole="button" accessibilityLabel="휴대폰으로 새 보드 설치 (권장)" accessibilityState={{ expanded }}
       onPress={() => setExpanded(value => !value)} style={({ pressed }) => [styles.toggle, pressed && ui.pressed]}>
-      <Text style={styles.title}>휴대폰으로 새 보드 설치</Text>
+      <Text style={styles.title}>휴대폰으로 새 보드 설치 (권장)</Text>
       <Text style={styles.note}>{expanded ? '접기' : '펼치기'}</Text>
     </Pressable>
     {!expanded && <Text style={styles.note}>Ubuntu와 Tailscale만 설치된 보드를 이 휴대폰에서 바로 준비할 수 있어요.</Text>}

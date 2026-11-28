@@ -33,6 +33,8 @@
 - 백업 `154edee`의 DB만 신규 육교 40개와 지하도 2,986개를 `grade_separated_roads`에서 구분한다. 백업 코드로 육교 42286과 지하도 123587이 연결된 일반 보행로를 거쳐 양방향 경로에 선택되는 것을 확인했다. 백업 라우터는 출발·도착 위치를 신규 입체 링크에 직접 붙이지 않는다. 운영 DB에 대조한 결과 신규 3,026개 링크가 모두 없었다.
 - 경로 고도 프로필과 최소 경사·추천 경로의 경사 비용은 지도 좌표의 지형 타일 고도를 사용한다. 백업 입체 링크 좌표도 경도·위도의 두 값이다. 육교 상판, 지하 통로, 계단·램프의 실측 높이와 경사를 반영하려면 시설별 고도 또는 실제 경사 자료가 필요하다. [고도 프로필](../server/elevation.py) · [경사 비용](../server/route_costs.py)
 
-## 관리자 앱 전용 보드 점검
+## 관리자 앱 전용 현장 기능
 
+- Android와 iOS는 `rubik_pi/mobile/modules/board-ssh`의 같은 Go SSH·SFTP 엔진으로 보드를 연결한다. Expo의 Kotlin·Swift 어댑터는 기존 `BoardSsh` API를 제공한다. 비밀번호 인증, 원격 종료 코드와 표준 출력·오류, SFTP 전송 진행률, 권한 `600` 파일 및 연결 종료를 양쪽에서 같은 방식으로 처리한다. 일반인용 앱에 보드 설치 기능을 이식할 때만 이 모듈과 Expo 빌드 플러그인을 함께 옮긴다. [보드 설치 및 점검](board_setup/README.md)
 - `BoardInstaller.tsx`와 `boardSetup.ts`에서 SSH로 `qairt-libs`, `qairt-dsp-binaries`, `qcom-fastrpc1`의 설치 여부와 버전, QNN HTP 라이브러리 및 FastRPC cDSP 장치 존재를 읽는다. 별도 점검 버튼과 설치 전 단계에서 같은 조회를 쓴다. [보드 설치 및 점검](board_setup/README.md)
+- `FieldTestSessionView.tsx`는 촬영 보관함 세션 헤더에서 `세션 목록`, 날짜와 시간 두 줄 및 보드 이름, `저장` 버튼을 왼쪽부터 배치한다. 저장 진행률과 완료 상태는 사진 수 줄에 표시한다. 보드 연결 정보가 없으면 `BoardInstaller.tsx`의 `(권장)` 안내를 펼쳐 시작한다.
