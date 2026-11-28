@@ -283,10 +283,8 @@ class RouteService:
             self.lock.release()
 
     def get(self, params):
-        preference_keys = ('slope', 'crossings', 'turns')
-        has_preferences = any('prefer_' + key in params for key in preference_keys)
         try:
-            preferences = {key: params.get('prefer_' + key, ['normal'])[0] for key in preference_keys}
+            preferences = {key: params.get('prefer_' + key, ['normal'])[0] for key in ('slope', 'crossings', 'turns')}
             if any(value not in ('low', 'normal', 'high') for value in preferences.values()):
                 raise ValueError('Invalid route preferences')
             values = [float(params[key][0]) for key in ('origin_lon', 'origin_lat', 'destination_lon', 'destination_lat')]
@@ -300,9 +298,6 @@ class RouteService:
             if self.graph is None:
                 self.graph = WalkingGraph(self.path)
             routes = self.graph.alternatives(values[:2], values[2:], terrain=self.terrain, preferences=preferences)
-            if not has_preferences:
-                # Older clients label the first returned route as the shortest distance.
-                routes = sorted(routes, key=lambda candidate: 'distance' not in candidate.get('strategies', ()))
             from .elevation import attach_profiles
             attach_profiles(routes, self.terrain)
             return 200, {**routes[0], 'routes': routes, 'route_notes': self.graph.alternative_notes}

@@ -14,7 +14,7 @@ import {
 import type { RouteCrossing } from './routeCrossings';
 import type { RoutePreferences } from './routePreferences';
 import type { SignalCycle } from './signalCycles';
-import { useForegroundWalk } from './useForegroundWalk';
+import type { useForegroundWalk } from './useForegroundWalk';
 import { useNavigationReroute } from './useNavigationReroute';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { useSimulatedWalk } from './useSimulatedWalk';
@@ -23,6 +23,7 @@ import { color, radius, type, ui } from './uiTheme';
 import { meters, recentWalkSpeed, usableFix, type Coord, type Fix } from './walkingGuidance';
 
 type Props = {
+  gps: ReturnType<typeof useForegroundWalk>;
   route: WalkingRoute;
   destination: Place;
   strategy?: string;
@@ -52,10 +53,9 @@ type Props = {
 
 export function WalkingGuide({
   route, destination, strategy, preferences, crossings, responses, counts, choices, collectionCrossings, choiceError,
-  signalCycles, testModeEnabled, testing, picking, placed, following, hidden, onStop, onPosition, onRoute,
+  signalCycles, testModeEnabled, testing, picking, placed, following, hidden, onStop, onPosition, onRoute, gps: real,
   onFollow, onOverview, onSettings, onTesting, onPicking,
 }: Props) {
-  const real = useForegroundWalk(!testing);
   const simulation = useSimulatedWalk(route.coordinates, testing, real.foreground, placed);
   const { foreground } = real;
   const samples = testing ? simulation.samples : real.samples;

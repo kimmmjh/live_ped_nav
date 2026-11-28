@@ -29,6 +29,7 @@ export async function getSavedFieldTestSessions(before: number | null): Promise<
   const db = await openRecords();
   const rows = await db.getAllAsync<FieldTestSession>(`SELECT json_extract(metadata, '$.session_id') AS session_id,
     min(json_extract(metadata, '$.board_id')) AS board_id,
+    coalesce(min(json_extract(metadata, '$.capture_kind')), 'test') AS capture_kind,
     min(json_extract(metadata, '$.captured_at_ms')) AS first_captured_at_ms,
     max(json_extract(metadata, '$.captured_at_ms')) AS last_captured_at_ms,
     count(*) AS photo_count, count(json_extract(metadata, '$.location.latitude')) AS located_count,

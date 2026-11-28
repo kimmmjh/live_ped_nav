@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from '../mobile/node_modules/typescript/lib/typescript.js';
 const code=ts.transpileModule(fs.readFileSync(new URL('../mobile/src/signalCycles.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace("'./signalTiming'",JSON.stringify(new URL('../mobile/src/signalTiming.ts',import.meta.url).href));
-const {observeCycle,cycleWait,cycleSignal}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {observeCycle,cycleWait,cycleSignal,presentedSignal}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const snapshot=(status,remaining)=>({id:'1',mock:false,fresh:true,data_age_seconds:0,max_age_seconds:30,signals:[{direction:'nt',status,remaining_seconds:remaining},{direction:'et',status:'green',remaining_seconds:99}]});
 let cycle=observeCycle(undefined,snapshot('red',20),'nt',0);
 assert.equal(cycle.redSeconds,undefined);
@@ -19,8 +19,13 @@ assert.equal(cycleWait(cycle,700000,10),30,'Session timer continues without netw
 assert.equal(observeCycle(cycle,{...snapshot('red',80),mock:true},'nt',60000),cycle);
 assert.equal(observeCycle(cycle,{...snapshot('red',80),fresh:false},'nt',60000),cycle);
 assert.equal(observeCycle(cycle,snapshot('red',80),'missing',60000),cycle);
-assert.equal(observeCycle(cycle,snapshot('red',120),'nt',60000).greenSeconds,undefined,'Changed schedule clears learned durations');
-assert.equal(observeCycle(cycle,snapshot('green',20),'nt',200000).redSeconds,undefined,'Do not learn across missed phases');
+const corrected=observeCycle(cycle,snapshot('red',120),'nt',60000);
+assert.equal(corrected.greenSeconds,30,'Countdown corrections retain learned durations');
+assert.deepEqual(cycleSignal(corrected,60000),{status:'red',remaining:120},'Latest countdown overrides the old phase duration');
+assert.deepEqual(cycleSignal(corrected,180000),{status:'green',remaining:30});
+const missed=observeCycle(cycle,snapshot('green',20),'nt',210000);
+assert.equal(missed.redSeconds,90,'Retain known phases across long observation gaps');
+assert.equal(missed.greenSeconds,30,'Do not infer a new duration across the gap');
 console.log('Signal cycles: transition inference, selected direction, missing/stale data, schedule changes and wait estimates passed');
 
 assert.equal(observeCycle(cycle,snapshot('red',3500),'nt',60000),cycle,'Bad countdown must not erase learned phases');
@@ -30,6 +35,13 @@ partial=observeCycle(partial,{...snapshot('red',0),fresh:false},'nt',50000);
 partial=observeCycle(partial,snapshot('red',75),'nt',65000);
 assert.equal(partial.greenSeconds,30);
 assert.equal(partial.redSeconds,90,'Delayed transition and one missing response still complete collection');
+let delayed=observeCycle(undefined,snapshot('red',20),'nt',0);
+delayed=observeCycle(delayed,snapshot('green',28),'nt',22000);
+delayed=observeCycle(delayed,snapshot('green',32),'nt',40000);
+assert.equal(delayed.greenSeconds,30,'A 22-second countdown correction keeps the partially learned green duration');
+delayed=observeCycle(delayed,snapshot('red',45),'nt',117000);
+assert.equal(delayed.redSeconds,90,'A 45-second transition delay can complete collection');
+assert.equal(delayed.greenSeconds,30);
 
 assert.deepEqual(cycleSignal(cycle,60000),{status:'red',remaining:80});
 assert.deepEqual(cycleSignal(cycle,140000),{status:'green',remaining:30});
@@ -40,3 +52,18 @@ assert.equal(cycleSignal({status:'red',expires:50000,observedAt:10000},20000),nu
 const resumed=observeCycle(cycle,snapshot('red',80),'nt',660000);
 assert.equal(resumed.redSeconds,90,'Reuse a completed cycle after multiple unpolled periods');
 assert.equal(resumed.greenSeconds,30);
+
+assert.deepEqual(presentedSignal(cycle,undefined,'nt',150000,150000,true),{status:'green',remaining:20},'Entering live range keeps the cycle timer while awaiting a response');
+assert.deepEqual(presentedSignal(cycle,snapshot('red',88),'nt',52000,150000,true),{status:'green',remaining:20},'Expired response falls back to the learned cycle');
+assert.deepEqual(presentedSignal(cycle,snapshot('red',3500),'nt',150000,151000,true),{status:'green',remaining:19},'Malformed live data does not interrupt the timer');
+assert.deepEqual(presentedSignal(cycle,snapshot('red',40),'nt',150000,151000,true),{status:'red',remaining:39},'A valid live response takes precedence immediately');
+assert.deepEqual(presentedSignal({status:'red',expires:20000,observedAt:0},undefined,'nt',0,5000,true),{status:'red',remaining:15},'Partial collection can keep the observed countdown');
+assert.equal(presentedSignal(undefined,undefined,'nt',0,5000,true),null,'No timer is invented before any data exists');
+
+let early=observeCycle(undefined,snapshot('red',90),'nt',0);
+early=observeCycle(early,snapshot('green',30),'nt',20000);
+assert.equal(early.greenSeconds,30,'Actual early transition is learned despite an incorrect old countdown');
+early=observeCycle(early,snapshot('red',100),'nt',40000);
+assert.equal(early.redSeconds,100);
+assert.equal(early.greenSeconds,30);
+assert.deepEqual(cycleSignal(early,40000),{status:'red',remaining:100},'Both early transitions complete collection');

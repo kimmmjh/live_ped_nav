@@ -9,6 +9,7 @@ import { fieldCaptureSupported, type BoardConnection } from './fieldCapture';
 import { ActionButton } from './ActionButton';
 import { color, radius, type, ui } from './uiTheme';
 import type { PreferenceLevel, RoutePreferences } from './routePreferences';
+import type { CaptureMonitor } from './useCaptureMonitor';
 
 const preferenceLabels = [
   ['slope', '경사 피하기'],
@@ -22,19 +23,23 @@ const preferenceLevels = [
 ] as const satisfies readonly (readonly [PreferenceLevel, string])[];
 
 export function MapSettings({
-  showMapDetails, onChangeMapDetails, preferences, preferencesError,
-  onChangePreferences, testModeEnabled, onChangeTestMode, onClose,
+  showMapDetails, onChangeMapDetails, showWalkability, onChangeWalkability, preferences, preferencesError,
+  onChangePreferences, testModeEnabled, onChangeTestMode, capture, openCapture, onClose,
 }: {
   showMapDetails: boolean;
   onChangeMapDetails: (value: boolean) => void;
+  showWalkability: boolean;
+  onChangeWalkability: (value: boolean) => void;
   preferences: RoutePreferences;
   preferencesError: string | null;
   onChangePreferences: (value: RoutePreferences) => void;
   testModeEnabled: boolean;
   onChangeTestMode: (value: boolean) => void;
+  capture: CaptureMonitor;
+  openCapture: boolean;
   onClose: () => void;
 }) {
-  const [fieldOpen, setFieldOpen] = useState(false);
+  const [fieldOpen, setFieldOpen] = useState(openCapture);
   const [records, setRecords] = useState<{ connection: BoardConnection | null } | null>(null);
   // The dimmed backdrop appears and disappears at once; only the sheet slides.
   const { height } = useWindowDimensions();
@@ -61,13 +66,21 @@ export function MapSettings({
             accessibilityLabel={records ? '현장 촬영으로 돌아가기' : fieldOpen ? '설정으로 돌아가기' : '설정 닫기'} onPress={close} />
         </View>
         {records ? <FieldTestRecords connection={records.connection} /> : fieldOpen
-          ? <FieldCapturePanel onOpenRecords={connection => setRecords({ connection })} /> : <ScrollView contentContainerStyle={styles.content}>
+          ? <FieldCapturePanel capture={capture} onOpenRecords={connection => setRecords({ connection })} /> : <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.row}>
             <View style={styles.description}>
               <Text style={styles.label}>신호등·보행로 보기</Text>
               <Text style={styles.note}>경로 주변 신호등은 항상 표시돼요.</Text>
             </View>
             <Switch accessibilityLabel="일반 신호등과 보행로 표시" value={showMapDetails} onValueChange={onChangeMapDetails}
+              trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />
+          </View>
+          <View style={styles.row}>
+            <View style={styles.description}>
+              <Text style={styles.label}>보행로 통행 상태</Text>
+              <Text style={styles.note}>서버에 기록된 통행 가능·불가 구간을 지도에 표시해요.</Text>
+            </View>
+            <Switch accessibilityLabel="보행로 통행 상태 표시" value={showWalkability} onValueChange={onChangeWalkability}
               trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />
           </View>
           {fieldCaptureSupported && <Pressable accessibilityRole="button"

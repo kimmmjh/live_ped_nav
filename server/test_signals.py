@@ -1,11 +1,7 @@
-from datetime import datetime, timezone
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
 from demos.live_signal_map import DataError, SIGNAL_URL
-from rubik_pi.server.run_budgeted_signals import DailyBudgetAdapter
 from server.signals import SignalService
 
 
@@ -128,45 +124,6 @@ class SignalTests(unittest.TestCase):
         self.service.get('1')
         self.assertEqual(self.service.stats()['api_calls'], 2)
         self.assertNotIn('max_calls', self.service.stats())
-
-    def test_stats_roll_over_at_kst_midnight_with_a_cached_signal(self):
-        self.now = datetime(2026, 11, 28, 14, 59, 59, tzinfo=timezone.utc).timestamp()
-        self.client.fetch.return_value['trsmUtcTime'] = self.now * 1000
-        self.service.get('1')
-        self.assertEqual(self.service.stats()['api_calls'], 1)
-        self.assertEqual(self.service.stats()['api_calls_day'], '2026-11-28')
-
-        self.now += 1
-        self.assertEqual(self.service.stats()['api_calls'], 0)
-        self.assertEqual(self.service.stats()['api_calls_day'], '2026-11-29')
-        self.service.get('1')
-        self.assertEqual(self.service.stats()['api_calls'], 0)
-        self.assertEqual(self.client.fetch.call_count, 1)
-
-        self.now += 11
-        self.client.fetch.return_value['trsmUtcTime'] = self.now * 1000
-        self.service.get('1')
-        self.assertEqual(self.service.stats()['api_calls'], 1)
-        self.assertEqual(self.client.fetch.call_count, 2)
-
-    def test_budget_stats_use_persistent_reservations_for_each_kst_day(self):
-        self.now = datetime(2026, 11, 28, 14, 59, 59, tzinfo=timezone.utc).timestamp()
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / 'calls.sqlite3'
-            budget = DailyBudgetAdapter(path, limit=1, clock=lambda: self.now)
-            budget.reserve()
-            with self.assertRaises(DataError):
-                budget.reserve()
-
-            restarted = DailyBudgetAdapter(path, limit=1, clock=lambda: self.now)
-            service = SignalService(self.client, ['1'], clock=lambda: self.now, calls_for_day=restarted.calls_on)
-            self.assertEqual(service.stats()['api_calls'], 1)
-            self.now += 1
-            self.assertEqual(service.stats()['api_calls'], 0)
-            restarted.reserve()
-            self.assertEqual(service.stats()['api_calls'], 1)
-            self.assertEqual(service.stats()['api_calls_day'], '2026-11-29')
-            self.client.fetch.assert_not_called()
 
     def test_cache_expires_at_signal_transition(self):
         self.client.fetch.return_value['ntPdsgRmdrCs'] = 30

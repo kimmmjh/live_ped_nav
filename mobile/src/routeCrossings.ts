@@ -1,3 +1,4 @@
+import signalMatches from '../assets/intersection_signal_matches.json';
 import type { Intersection } from './intersections';
 import type { Snapshot } from './signalTiming';
 import type { WalkingRoute } from './useWalkingRoute';
@@ -51,11 +52,23 @@ export function routeTangent(line: Coord[], at: number): Coord[] {
   return [pointAt(Math.max(0, at - 3)), pointAt(at + 3)];
 }
 
+// Public, reviewed ID evidence. Signal freshness is checked separately at runtime.
+const verifiedDuplicateSignals = signalMatches.groups.filter(group => group.preferredId !== null);
 function matchIntersection(center: Coord, catalog: Intersection[], name?: string) {
   const nearby = catalog.map(point => ({ point, distance: meters(center, [point.longitude, point.latitude]) }))
     .filter(item => item.distance <= 70).sort((a, b) => a.distance - b.distance);
   const named = name ? nearby.filter(item => item.point.name.trim() === name.trim()) : [];
   const candidates = named.length ? named : nearby;
+  if (named.length > 1) {
+    const verified = verifiedDuplicateSignals.find(group =>
+      group.name === name?.trim() && group.ids.length === named.length &&
+      named.every(item => {
+        const recorded = group.locations.find(point => point.id === item.point.id);
+        return recorded && meters([item.point.longitude,item.point.latitude],
+          [recorded.longitude,recorded.latitude]) <= 1;
+      }));
+    if (verified) return named.find(item => item.point.id === verified.preferredId)!.point;
+  }
   return candidates[0] && (!candidates[1] || candidates[1].distance - candidates[0].distance >= 10)
     ? candidates[0].point : undefined;
 }
@@ -174,7 +187,7 @@ export function groupSignalCrossings(crossings: RouteCrossing[], responses: Reco
   }));
 }
 
-// Map presentation only: route guidance must retain separate crossing passages.
+// Shared marker/card presentation: retain separate passages in the underlying route.
 export function uniqueSignalMarkers(crossings: RouteCrossing[], responses: Record<string, { data?: Snapshot }> = {}, counts: Record<string, number> = {}): RouteCrossing[] {
   const seen = new Set<string>();
   return crossings.filter(crossing => {

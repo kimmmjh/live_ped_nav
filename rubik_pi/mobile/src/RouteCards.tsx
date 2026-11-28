@@ -28,6 +28,14 @@ function routeLabel(route: WalkingRoute, index: number) {
   return [...labels].join(' · ') || (index === 0 ? '최단 거리' : '대안 경로');
 }
 
+function walkabilitySummary(route: WalkingRoute) {
+  if (!route.walkability) return null;
+  const blocked = route.walkability.filter(link => link.status === 'blocked').length;
+  const passable = route.walkability.length - blocked;
+  const labels = [passable ? `통행 가능 ${passable}구간` : '', blocked ? `통행 불가 ${blocked}구간` : ''].filter(Boolean);
+  return { label: labels.join(' · ') || '이 경로에 확인된 통행 정보 없음', blocked: blocked > 0 };
+}
+
 export function RouteCards({ routes, selectedIndex, onSelect, notes = [], signalPositions }: {
   routes: WalkingRoute[]; selectedIndex: number; onSelect: (index: number) => void;
   notes?: string[];
@@ -39,13 +47,14 @@ export function RouteCards({ routes, selectedIndex, onSelect, notes = [], signal
   const sideInset = routes.length > 1 ? 36 : 12;
   const cardWidth = viewport - sideInset * 2;
   const stride = cardWidth + 12;
+  const summaries = routes.map(walkabilitySummary);
   const scroll = useRef<React.ElementRef<typeof ScrollView>>(null);
   const selectOffset = (offset: number) => {
     const index = Math.max(0, Math.min(routes.length - 1, Math.round(offset / stride)));
     if (index !== selectedIndex) onSelect(index);
   };
   return <View style={{ marginHorizontal: -12 }}>
-    <ScrollView key={width} ref={scroll} style={{ height: 200, flexGrow: 0 }} horizontal showsHorizontalScrollIndicator={false}
+    <ScrollView key={width} ref={scroll} style={{ height: summaries.some(Boolean) ? 226 : 200, flexGrow: 0 }} horizontal showsHorizontalScrollIndicator={false}
       snapToInterval={stride} snapToAlignment="start" decelerationRate="fast" disableIntervalMomentum
       contentContainerStyle={{ paddingHorizontal: sideInset, paddingVertical: 4 }}
       contentOffset={{ x: selectedIndex * stride, y: 0 }}
@@ -54,7 +63,8 @@ export function RouteCards({ routes, selectedIndex, onSelect, notes = [], signal
         if (!event.nativeEvent.velocity?.x) selectOffset(event.nativeEvent.contentOffset.x);
       }}>
       {routes.map((route, index) => <Pressable key={index} accessibilityRole="button"
-        accessibilityLabel={'경로 ' + (index + 1) + ', ' + routeLabel(route, index) + ', ' + Math.round(route.distance_m) + '미터'}
+        accessibilityLabel={'경로 ' + (index + 1) + ', ' + routeLabel(route, index) + ', ' + Math.round(route.distance_m) + '미터'
+          + (summaries[index] ? ', ' + summaries[index].label : '')}
         accessibilityState={{ selected: selectedIndex === index }}
         onPress={() => { onSelect(index); scroll.current?.scrollTo({ x: index * stride, animated: true }); }}
         style={({ pressed }) => [styles.card, { width: cardWidth, marginRight: index < routes.length - 1 ? 12 : 0 },
@@ -63,6 +73,7 @@ export function RouteCards({ routes, selectedIndex, onSelect, notes = [], signal
           <Text numberOfLines={2} style={[styles.badge, selectedIndex === index && styles.activeBadge]}>{routeLabel(route, index)}</Text></View>
         <Text style={styles.distance}>{route.distance_m >= 1000 ? `${(route.distance_m / 1000).toFixed(2)} km` : `${Math.round(route.distance_m)} m`}</Text>
         <RouteSlopeProfile elevation={route.elevation} signals={signalPositions?.[index]} />
+        {summaries[index] && <Text style={[styles.walkability, summaries[index].blocked && styles.blocked]}>{summaries[index].label}</Text>}
       </Pressable>)}
     </ScrollView>
     {routes.length > 1 && <View style={styles.dots} accessibilityLabel={`${routes.length}개 중 경로 ${selectedIndex + 1} 선택됨`}>
@@ -80,6 +91,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8, borderRadius: radius.pill },
   activeBadge: { color: color.text },
   distance: { ...type.title, ...type.number, fontSize: 29, lineHeight: 40, marginTop: 6 },
+  walkability: { ...type.note, marginTop: 4 },
+  blocked: { color: color.textError, fontWeight: '700' },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, paddingVertical: 8 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: color.controlBorder },
   activeDot: { width: 18, backgroundColor: color.accent },

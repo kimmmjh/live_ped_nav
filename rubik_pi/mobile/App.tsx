@@ -12,6 +12,10 @@ import { intersectionCrosswalks, intersectionCrosswalkSignals } from "./src/seou
 import { loadCrosswalkMapLinks } from "./src/crosswalkMapLinks";
 import { crosswalkSignalColor } from "./src/CrosswalkSignalLegend";
 import { MapSettings } from "./src/MapSettings";
+import { WalkabilityLegend, walkabilityAppearance } from "./src/WalkabilityLegend";
+import { useWalkability, useWalkabilityPreference } from "./src/useWalkability";
+import { useCaptureMonitor } from "./src/useCaptureMonitor";
+import { useForegroundWalk } from "./src/useForegroundWalk";
 import { hasBundledInvite, inviteCode, redeemBundledInvite, redeemInvite } from "./src/signalApi";
 
 import { currentLocationPlace } from "./src/currentLocation";
@@ -37,7 +41,7 @@ import { WalkingGuide } from "./src/WalkingGuide";
 import { ActionButton } from "./src/ActionButton";
 import { LocateIcon, PinIcon, SearchIcon } from "./src/Icons";
 import { color, fontFamily, radius, type, ui } from "./src/uiTheme";
-import { meters, projectProgress, type Coord, type Fix } from "./src/walkingGuidance";
+import { meters, projectProgress, usableFix, type Coord, type Fix } from "./src/walkingGuidance";
 import { completedRoute } from "./src/navigation";
 import { slopeOverlays } from "./src/routeSlope";
 import type { WalkingRoute } from "./src/useWalkingRoute";
@@ -118,13 +122,16 @@ function WalkMap() {
   const { height } = useWindowDimensions();
   const [locating, setLocating] = useState(false);
   const locatingRef = useRef(false);
-  const [locatedPlace, setLocatedPlace] = useState<Place | null>(null);
+  const [gpsRetry, setGpsRetry] = useState(0);
+  const gps = useForegroundWalk(true, gpsRetry);
+  const latestFix = gps.samples.at(-1) ?? null;
+  const gpsFix = gps.foreground && !gps.error && usableFix(latestFix, Date.now()) ? latestFix : null;
   const moveToCurrentLocation = async () => {
     if (locatingRef.current) return;
     locatingRef.current = true; setLocating(true); Keyboard.dismiss();
     try {
-      const place = await currentLocationPlace();
-      setLocatedPlace(place);
+      const place = gpsFix ?? await currentLocationPlace();
+      if (!gpsFix && gps.error) setGpsRetry(value => value + 1);
       map.current?.animateCameraTo({ latitude: place.latitude, longitude: place.longitude, zoom: 16 });
     } catch (error) {
       Alert.alert("현재 위치", error instanceof Error ? error.message : "현재 위치를 불러오지 못했습니다.");
@@ -138,12 +145,20 @@ function WalkMap() {
   const [originPending, setOriginPending] = useState(false);
   const cameraCenter = useRef({ latitude: initialRegion.latitude, longitude: initialRegion.longitude });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [captureFromMap, setCaptureFromMap] = useState(false);
+  const capture = useCaptureMonitor(settingsOpen);
+  const captureLabel = capture.status?.session_id
+    ? capture.connectionError ? '촬영 상태 확인 중' : capture.status.state === 'stopping' ? '촬영 정리 중'
+      : capture.status.test_mode ? '테스트 촬영 중' : '촬영 중' : null;
   const [showMapDetails, setShowMapDetails] = useState(false);
+  const [showWalkability, setShowWalkability] = useWalkabilityPreference();
+  const [selectedWalkabilityId, setSelectedWalkabilityId] = useState<number>();
   const map = useRef<NaverMapViewRef>(null);
   const [origin, setOrigin] = useState<Place | null>(null);
   const [destination, setDestination] = useState<Place | null>(null);
   const [region, setRegion] = useState(initialRegion);
-  const [layer, setLayer] = useState(emptyWalkLayer);
+  const [walkLayer, setWalkLayer] = useState<{ region: typeof region; data: typeof emptyWalkLayer }>();
+  const layer = walkLayer?.data ?? emptyWalkLayer;
   const [loadError, setLoadError] = useState(false);
   const [selected, setSelected] = useState<Intersection | null>(null);
   const intersectionSignal = useIntersectionSignal(selected?.id);
@@ -318,7 +333,7 @@ function WalkMap() {
     let active = true;
     loadWalkLayer(db, region).then((result) => {
       if (!active) return;
-      setLayer(result);
+      setWalkLayer({ region, data: result });
       setLoadError(false);
       if (__DEV__) {
         console.log("[walk-layer]", JSON.stringify({
@@ -335,7 +350,7 @@ function WalkMap() {
       }
     }).catch((error) => {
       if (!active) return;
-      setLayer(emptyWalkLayer);
+      setWalkLayer({ region, data: emptyWalkLayer });
       setLoadError(true);
       console.error("[walk-layer]", error);
     });
@@ -347,6 +362,26 @@ function WalkMap() {
     id: feature.id,
     coords: feature.geometry.coordinates.map(([longitude, latitude]) => ({ latitude, longitude })),
   })), [layer]);
+  const showWalkabilityLayer = showWalkability && !routeOpen && !pickTarget && !picking && !selected && !selectedCrossing;
+  const currentWalkLayer = walkLayer?.region === region;
+  const readyWalkLayer = currentWalkLayer && layer.status === 'ready' && lines.length > 0;
+  const walkability = useWalkability(region, showWalkabilityLayer && readyWalkLayer, showWalkabilityLayer, capture.walkabilityRevision);
+  const walkabilityLines = walkability.status === 'ready' ? lines.flatMap(line => {
+    const state = walkability.links.get(line.id);
+    return state && line.coords.length >= 2 ? [{ ...line, state }] : [];
+  }) : [];
+  const selectedWalkability = walkabilityLines.find(line => line.id === selectedWalkabilityId)?.state;
+  const walkabilityMessage = !currentWalkLayer ? '보행로를 불러오는 중…'
+    : loadError ? '보행로를 불러오지 못했습니다.'
+    : layer.status !== 'ready' ? '지도를 확대하면 통행 상태를 볼 수 있어요.'
+    : !lines.length ? '이 화면에 보행로가 없습니다.'
+    : walkability.status === 'unsupported' ? '연결한 서버에 통행 상태 조회가 아직 열려 있지 않습니다.'
+    : walkability.status === 'unauthorized' ? '서버 접속 등록을 확인해 주세요.'
+    : walkability.status === 'unavailable' ? '서버의 통행 상태를 잠시 사용할 수 없습니다.'
+    : walkability.status === 'incompatible' ? '서버와 앱의 보행망 버전이 다릅니다.'
+    : walkability.status === 'error' ? '통행 상태를 불러오지 못했습니다.'
+    : walkability.status === 'loading' ? '통행 상태를 불러오는 중…'
+    : !walkabilityLines.length ? '이 화면에 확인된 통행 정보가 없어요.' : undefined;
 
   const clearRoute = () => {
     Keyboard.dismiss(); setOrigin(null); setDestination(null); setSelected(null);
@@ -420,6 +455,14 @@ function WalkMap() {
         {showMapDetails && lines.map(line => (
           <NaverMapPolylineOverlay key={line.id} coords={line.coords} width={2} color="#2563EB" />
         ))}
+        {walkabilityLines.map(line => {
+          const appearance = walkabilityAppearance[line.state.status];
+          const onTap = () => setSelectedWalkabilityId(line.id);
+          return <React.Fragment key={`walkability-${line.id}`}>
+            <NaverMapPolylineOverlay coords={line.coords} width={appearance.width + 4} color={color.surface} zIndex={110} onTap={onTap} />
+            <NaverMapPolylineOverlay coords={line.coords} width={appearance.width} color={appearance.line} zIndex={111} onTap={onTap} />
+          </React.Fragment>;
+        })}
         {markers.map(point => (
           <NaverMapMarkerOverlay key={`intersection-${point.id}`}
             latitude={point.latitude} longitude={point.longitude}
@@ -452,10 +495,10 @@ function WalkMap() {
               capType="Butt" zIndex={151} />)
             : <NaverMapPolylineOverlay coords={crosswalk.coords} width={7} color={crosswalkSignalColor[crosswalk.status]} zIndex={151} />}
         </React.Fragment>)}
-        {guiding && position?.key === guideKey && <NaverMapMarkerOverlay
+        {guiding && testing && position?.key === guideKey && <NaverMapMarkerOverlay
           latitude={position.fix.latitude} longitude={position.fix.longitude} width={22} height={28}
           tintColor={color.route} caption={{ text: testing ? "가상 위치" : "현재 위치", textSize: 12 }} />}
-        {!guiding && locatedPlace && <NaverMapMarkerOverlay latitude={locatedPlace.latitude} longitude={locatedPlace.longitude}
+        {gpsFix && <NaverMapMarkerOverlay latitude={gpsFix.latitude} longitude={gpsFix.longitude}
           width={22} height={28} tintColor="#0891b2" caption={{ text: "현재 위치", textSize: 12 }} />}
         {origin && <NaverMapMarkerOverlay latitude={origin.latitude} longitude={origin.longitude}
           tintColor="#16a34a" caption={{ text: "출발", textSize: 14 }} />}
@@ -480,6 +523,12 @@ function WalkMap() {
           onPress={() => { Keyboard.dismiss(); setSettingsOpen(true); }}>
           <Text style={styles.settingsLabel}>⚙ 설정</Text>
         </Pressable>
+        {captureLabel && <Pressable accessibilityRole="button" accessibilityLabel={`${captureLabel}, 현장 촬영 열기`}
+          accessibilityLiveRegion="polite" style={({ pressed }) => [ui.card, ui.floating, styles.captureBadge, pressed && ui.pressed]}
+          onPress={() => { setCaptureFromMap(true); setSettingsOpen(true); }}>
+          <View style={[styles.captureDot, capture.connectionError && styles.captureDotMuted]} />
+          <Text style={type.label}>{captureLabel}</Text>
+        </Pressable>}
         <View style={[ui.card, ui.floating, styles.routeBar]}>
           <Pressable accessibilityRole="button" accessibilityLabel={routeSummary ? `길 찾기 열기, ${routeSummary}` : "길 찾기 열기"}
             style={({ pressed }) => [styles.routeBarOpen, pressed && ui.pressed]}
@@ -537,8 +586,12 @@ function WalkMap() {
           <Text style={type.body}>{message}</Text>
         </View>
       )}
+      {showWalkabilityLayer && !settingsOpen && <WalkabilityLegend message={walkabilityMessage}
+        truncated={walkability.status === 'ready' && walkability.truncated}
+        cached={walkability.status === 'ready' && walkability.cached} selected={selectedWalkability} guiding={guiding}
+        onClose={() => setSelectedWalkabilityId(undefined)} />}
       {guiding && route && destination && <WalkingGuide key={guideKey + ':' + testing}
-        route={route} destination={destination} preferences={preferences}
+        gps={gps} route={route} destination={destination} preferences={preferences}
         strategy={previewRoute?.recommended ? 'recommended' : previewRoute?.strategies?.[0]}
         crossings={crossings} responses={crossingResponses} counts={crossingCounts}
         choices={choiceResult?.choices ?? []} choiceError={choiceResult?.error}
@@ -571,7 +624,11 @@ function WalkMap() {
           { bottom: pickTarget ? 110 : !guiding && (route || routeLoading || routeError) ? 380 : 24 }, pressed && ui.pressed]}>
         {locating ? <ActivityIndicator color={color.route} /> : <LocateIcon size={26} color={color.route} />}
       </Pressable>}
-      {settingsOpen && <MapSettings showMapDetails={showMapDetails} onClose={() => setSettingsOpen(false)}
+      {settingsOpen && <MapSettings capture={capture} openCapture={captureFromMap} showMapDetails={showMapDetails} showWalkability={showWalkability}
+        onChangeWalkability={value => {
+          setShowWalkability(value);
+          if (!value) setSelectedWalkabilityId(undefined);
+        }} onClose={() => { setSettingsOpen(false); setCaptureFromMap(false); }}
         preferences={preferences} preferencesError={preferencesError} onChangePreferences={updatePreferences}
         testModeEnabled={testModeEnabled} onChangeTestMode={value => {
           setTestModeEnabled(value);
@@ -598,6 +655,9 @@ const styles = StyleSheet.create({
   topBar: { position: "absolute", top: 60, left: 12, right: 12, flexDirection: "row", gap: 8 },
   settingsButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14, borderRadius: radius.control },
   settingsLabel: { ...type.label, color: color.accent },
+  captureBadge: { minHeight: 44, paddingHorizontal: 10, gap: 6, flexDirection: "row", alignItems: "center" },
+  captureDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.error },
+  captureDotMuted: { backgroundColor: color.muted },
   routeBar: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", borderRadius: radius.control },
   routeBarOpen: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12,
     borderRadius: radius.control },

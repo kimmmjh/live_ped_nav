@@ -4,7 +4,8 @@ import ts from '../mobile/node_modules/typescript/lib/typescript.js';
 const url=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64');
 const compile=name=>ts.transpileModule(fs.readFileSync(new URL(`../mobile/src/${name}.ts`,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const guidance=new URL('../mobile/src/walkingGuidance.ts',import.meta.url).href;
-const crossings=url(compile('routeCrossings').replace("'./walkingGuidance'",JSON.stringify(guidance)));
+const matches=JSON.parse(fs.readFileSync(new URL('../mobile/assets/intersection_signal_matches.json',import.meta.url),'utf8'));
+const crossings=url(compile('routeCrossings').replace("import signalMatches from '../assets/intersection_signal_matches.json';",`const signalMatches = ${JSON.stringify(matches)};`).replace("'./walkingGuidance'",JSON.stringify(guidance)));
 const {routePollingIds}=await import(url(compile('signalPolling').replace("'./signalTiming'",JSON.stringify(new URL('../mobile/src/signalTiming.ts',import.meta.url).href)).replace("'./routeCrossings'",JSON.stringify(crossings)).replace("'./walkingGuidance'",JSON.stringify(guidance))));
 const center=[126.94,37.57],intersection={id:'1',longitude:center[0],latitude:center[1]};
 const north={key:'n',intersection,coordinates:[[126.9399,37.5702],[126.9401,37.5702]],along:500,endAlong:520};
@@ -27,4 +28,9 @@ assert.deepEqual(poll([north],cycles,{...position(430),fix:{...position(430).fix
 console.log('Signal polling: collection, completion, proximity, passed crossings, deduplication and GPS freshness passed');
 
 responses['1'].data.signals[0].remaining_seconds=3500;
-assert.deepEqual(poll([north],cycles,null),['1'],'Invalid countdown resumes polling even with a stored cycle');
+assert.deepEqual(poll([north],cycles,null),[],'A far completed cycle does not restart because an old countdown was invalid');
+assert.deepEqual(poll([north],cycles,position(440)),['1'],'Nearby signals can still refresh an invalid countdown');
+responses['1'].error='신호 연결 실패';
+assert.deepEqual(poll([north],cycles,null),[],'A completed signal with preserved direction data stays paused after an error');
+assert.deepEqual(poll([north],{},null),['1'],'Incomplete collection keeps retrying despite errors');
+assert.deepEqual(poll([north],cycles,position(440)),['1'],'Near-arrival refresh retries errors');

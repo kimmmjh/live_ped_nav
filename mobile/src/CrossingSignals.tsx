@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crossingMatch, directionNames, type RouteCrossing } from './routeCrossings';
+import { crossingMatch, directionNames, uniqueSignalMarkers, type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { cycleSignal, type SignalCycle } from './signalCycles';
 import { isInvalidSignalData } from './signalTiming';
@@ -29,10 +29,11 @@ export function CrossingSignals({ crossings, responses, counts, cycles, testMode
   testModeEnabled: boolean;
   now: number; onSelect: (crossing: RouteCrossing) => void;
 }) {
+  const signals = uniqueSignalMarkers(crossings, responses, counts);
   return <View style={styles.panel}>
-    {!crossings.length ? <Text style={styles.note}>이 경로에서 보행등이 확인된 횡단보도가 없습니다.</Text> :
+    {!signals.length ? <Text style={styles.note}>이 경로에서 보행등이 확인된 횡단보도가 없습니다.</Text> :
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        {crossings.map((crossing, index) => {
+        {signals.map((crossing, index) => {
           const id=crossing.intersection?.id;
           const response=id?responses[id]:undefined;
           const direction=crossingMatch(crossing,response?.data,id?counts[id]:undefined).direction;

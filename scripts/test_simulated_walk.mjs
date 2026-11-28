@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from '../mobile/node_modules/typescript/lib/typescript.js';
 import {meters,usableFix} from '../mobile/src/walkingGuidance.ts';
+import {paceAdvice} from '../mobile/src/paceAdvice.ts';
 const source=fs.readFileSync(new URL('../mobile/src/simulatedWalk.ts',import.meta.url),'utf8');
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace("'./walkingGuidance'",JSON.stringify(new URL('../mobile/src/walkingGuidance.ts',import.meta.url).href));
 const {simulationPoint,simulationStep,simulationFix}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
@@ -22,4 +23,9 @@ const fix=simulationFix([126.9,37.5],4,10000);
 assert.equal(usableFix(fix,10001),true);
 assert.equal(fix.speed,4/3.6);
 assert.equal(fix.longitude,126.9,'Map-selected position is not snapped onto the route');
+// No history or repeated GPS fixes are required for an eligible instant-speed notice.
+const instant=simulationFix(line[0],4,1000);
+const snapshot={fresh:true,mock:false,signals:[{direction:'nt',status:'green',remaining_seconds:45}]};
+assert(paceAdvice(snapshot,'nt',0,40,12,instant.speed),'First simulated GPS fix can qualify');
+assert.equal(paceAdvice(snapshot,'nt',0,40,12,0),null,'Paused simulation does not advise speeding up');
 console.log('Simulated GPS: speed, corners, pause, bounds, background gap and free placement passed');

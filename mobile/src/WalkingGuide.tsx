@@ -56,6 +56,7 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
   const arrival=valid&&onPath&&remaining!==null?arrivalState(fix,remaining,progress.gap,[destination.longitude,destination.latitude]):'walking';
   const recent=recentWalkSpeed(samples,Math.max(now,publishedAt));
   const speed=valid?recent.speed:null;
+  const instantSpeed=valid&&fix.speed!==null&&Number.isFinite(fix.speed)&&fix.speed>=0?fix.speed:null;
   useEffect(()=>{
     onPosition(valid?{...fix,speed}:null,along);
   },[fix,valid,along,route,onPosition,speed]);
@@ -75,8 +76,9 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
   const instruction=arrived?'목적지에 도착했어요':error?'현재 위치를 확인할 수 없어요':!foreground?'안내 일시 정지':!valid?'현재 위치 확인 중':rerouting?'현재 위치에서 경로 재탐색 중':!onPath?'경로에서 벗어났어요':arrival==='nearby'?'목적지 인근에 도착했어요':turn?.label??'경로를 따라 이동하세요';
   const icon=arrived?'✓':!valid||!onPath?'◎':turn?.icon??'↑';
   const subtitle=arrived?destination.name:error??(!foreground?'앱으로 돌아오면 안내를 재개합니다.':!valid?'GPS 신호를 기다리고 있어요.':!onPath?`기존 경로까지 약 ${formatDistance(progress?.gap??0)}`:arrival==='nearby'?`도보 경로 끝 · 목적지까지 직선 약 ${formatDistance(meters([fix.longitude,fix.latitude],[destination.longitude,destination.latitude]))}`:`${formatDistance(turnDistance)} ${turn?.kind==='arrival'?'앞 도보 경로 끝':'앞'}`);
-  const paceNotice=usePaceNotice({crossings,responses,counts,along,speed,fix,now,
-    enabled:!hidden&&onPath&&!arrived&&!rerouting&&recent.duration>=10&&!!progress&&progress.gap<=10});
+  const paceNotice=usePaceNotice({crossings,responses,counts,along,fix,now,
+    debug:testModeEnabled,
+    enabled:!hidden&&onPath&&!arrived&&!rerouting&&valid&&!!progress});
   if(hidden) return null;
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     <View style={styles.banner} accessibilityLiveRegion="polite">
@@ -105,7 +107,7 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
           <Pressable style={styles.testButton} onPress={()=>simulation.jump(0)}><Text>처음</Text></Pressable>
           <Pressable style={styles.testButton} onPress={()=>simulation.jump(simulation.along-50)}><Text>−50m</Text></Pressable>
           <Pressable style={styles.testButton} onPress={()=>simulation.jump(simulation.along+50)}><Text>+50m</Text></Pressable>
-          <Pressable style={styles.testButton} onPress={()=>{const target=crossings.find(c=>c.along>simulation.along+21);if(target) simulation.jump(Math.max(0,target.along-20));}}><Text>다음 신호등</Text></Pressable>
+          <Pressable style={styles.testButton} onPress={()=>{const target=crossings.find(c=>c.along>simulation.along+21);if(target) simulation.jump(Math.max(0,target.along-60));}}><Text>다음 신호등 60m 앞</Text></Pressable>
           <Pressable style={styles.testButton} onPress={()=>{simulation.setPlaying(false);onPicking(!picking);}}><Text>{picking?'위치 지정 취소':'지도에서 위치 지정'}</Text></Pressable>
         </ScrollView>}
         {picking&&<Text style={styles.wait}>지도의 빈 곳을 누르면 가상 위치가 이동합니다.</Text>}
@@ -113,7 +115,7 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
         <View style={styles.stats}>
           <View><Text style={styles.value}>{arrived?'도착':eta?`${eta.minutes}분`:'—'}</Text><Text style={styles.small}>예상 소요</Text></View>
           <View><Text style={styles.value}>{arrived?'0m':onPath&&remaining!==null?formatDistance(remaining):'—'}</Text><Text style={styles.small}>남은 거리</Text></View>
-          <View><Text style={styles.value}>{speed===null?'—':speed.toFixed(1)}</Text><Text style={styles.small}>최근 1분 평균 · m/s</Text></View>
+          <View><Text style={styles.value}>{instantSpeed===null?'—':instantSpeed.toFixed(1)}</Text><Text style={styles.small}>순간속도 · m/s</Text></View>
         </View>
         {eta?.estimated&&!arrived&&<Text style={styles.small}>평균 보행 속도로 예상한 시간이에요.</Text>}
         {onPath&&progress.total>0&&<View style={styles.track}><View style={[styles.fill,{width:`${Math.min(100,progress.along/progress.total*100)}%`}]} /></View>}

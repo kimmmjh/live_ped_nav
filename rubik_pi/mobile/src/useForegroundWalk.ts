@@ -9,7 +9,7 @@ const locationWaitMs = 15000;
 const trackingError = '위치 추적을 시작하지 못했습니다. 안내를 다시 시작해 주세요.';
 const waitingError = '안내에 쓸 수 있는 GPS 위치를 아직 받지 못했습니다. 신호가 잘 잡히는 곳에서 잠시 기다려 주세요.';
 
-export function useForegroundWalk(enabled = true) {
+export function useForegroundWalk(enabled = true, retry = 0) {
   const [samples, setSamples] = useState<Fix[]>([]);
   const [receivedAt, setReceivedAt] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +73,9 @@ export function useForegroundWalk(enabled = true) {
     async function start() {
       let permission = await Location.getForegroundPermissionsAsync();
       if (!active) return;
-      if (!permission.granted && permission.canAskAgain) permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status === Location.PermissionStatus.UNDETERMINED && permission.canAskAgain) {
+        permission = await Location.requestForegroundPermissionsAsync();
+      }
       if (!active) return;
       if (!permission.granted) { setError('위치 권한이 필요합니다. 설정에서 위치 접근을 허용해 주세요.'); return; }
       const servicesEnabled = await Location.hasServicesEnabledAsync();
@@ -103,6 +105,6 @@ export function useForegroundWalk(enabled = true) {
       clearInterval(timer);
       watcher?.remove();
     };
-  }, [foreground, enabled]);
+  }, [foreground, enabled, retry]);
   return { samples, receivedAt, error, foreground };
 }

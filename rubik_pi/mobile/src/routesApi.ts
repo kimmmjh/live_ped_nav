@@ -2,6 +2,7 @@ import type { Place } from './PlaceSearch';
 import type { RoutePreferences } from './routePreferences';
 import type { WalkingRoute } from './useWalkingRoute';
 import { fetchSignalApi } from './signalApi';
+import { readRouteWalkability } from './walkability';
 
 const isCoordinate = (value: unknown) => Array.isArray(value) && value.length >= 2
   && Number.isFinite(value[0]) && Number.isFinite(value[1]);
@@ -39,5 +40,7 @@ export async function fetchWalkingRoutes(
   }
   const notes = Array.isArray(data?.route_notes)
     ? data.route_notes.filter((note: unknown): note is string => typeof note === 'string') : [];
-  return { routes: routes as WalkingRoute[], notes: notes as string[] };
+  return { routes: (routes as WalkingRoute[]).map(route => ({
+    ...route, walkability: readRouteWalkability(route.walkability, route.links),
+  })), notes: notes as string[] };
 }

@@ -1,6 +1,5 @@
 """Local mobile signal proxy. Run from repository root: python -m server.signals."""
 import argparse
-from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
@@ -17,7 +16,6 @@ from dotenv import load_dotenv
 from demos.live_signal_map import Client, DataError, SIGNAL_URL, signal_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
-KST = timezone(timedelta(hours=9), 'KST')
 
 
 def invalid_snapshot(snapshot):
@@ -50,33 +48,14 @@ def cache_lifetime(row, now):
 
 class SignalService:
     """One process shares cached results and upstream cooldown across all phones."""
-    def __init__(self, client, ids, mock=False, clock=time.time, *, calls_for_day=None):
+    def __init__(self, client, ids, mock=False, clock=time.time):
         self.client, self.ids, self.mock = client, set(ids), mock
         self.clock = clock
-        self._daily_calls = (None, 0)
-        self.calls_for_day = calls_for_day
+        self.calls = 0
         self.cache = {}
         self.cache_until = {}
         self.blocked_until = 0
         self.lock = threading.Lock()
-
-    def _fetch(self, identity):
-        day = datetime.fromtimestamp(self.clock(), KST).date()
-        previous_day, count = self._daily_calls
-        self._daily_calls = (day, count + 1 if day == previous_day else 1)
-        return self.client.fetch(SIGNAL_URL, identity)
-
-    def _count_on(self, day):
-        if self.mock:
-            return 0
-        if self.calls_for_day is not None:
-            return self.calls_for_day(day)
-        counted_day, calls = self._daily_calls
-        return calls if counted_day == day else 0
-
-    @property
-    def calls(self):
-        return self._count_on(datetime.fromtimestamp(self.clock(), KST).date())
 
     def get(self, identity):
         if identity not in self.ids:
@@ -99,12 +78,14 @@ class SignalService:
                            'ntPdsgRmdrCs': 200, 'etPdsgStatNm': 'protected-Movement-Allowed',
                            'etPdsgRmdrCs': 150}
                 else:
+                    self.calls += 1
                     try:
-                        row = self._fetch(identity)
+                        row = self.client.fetch(SIGNAL_URL, identity)
                         # Retry invalid data once immediately, without serving the bad cache.
                         # Keep this bounded if the upstream repeatedly sends the same bad row.
                         if invalid_snapshot(signal_snapshot(row, self.clock(), 30)):
-                            row = self._fetch(identity)
+                            self.calls += 1
+                            row = self.client.fetch(SIGNAL_URL, identity)
                     except DataError as error:
                         retry = max(10, error.retry_after)
                         # Do not forward upstream text or request URLs to the mobile app.
@@ -126,12 +107,7 @@ class SignalService:
 
     def stats(self):
         # Reading these counters must never trigger an upstream request.
-        day = datetime.fromtimestamp(self.clock(), KST).date()
-        try:
-            calls = self._count_on(day)
-        except DataError:
-            calls = None
-        return {'ok': True, 'mock': self.mock, 'api_calls': calls, 'api_calls_day': day.isoformat()}
+        return {'ok': True, 'mock': self.mock, 'api_calls': self.calls}
 
 
 def make_handler(service, places=None, routing=None):
@@ -193,9 +169,8 @@ def main():
     if not args.mock and not key:
         parser.error('루트 .env에 TDATA_SIGNAL_API_KEY 또는 API_KEY가 필요합니다.')
     catalog = json.loads((ROOT / 'mobile/assets/intersections.json').read_text())
-    client = Client(key, None)
-    service = SignalService(client, [row['id'] for row in catalog['locations']], mock=args.mock,
-                            calls_for_day=getattr(client, 'calls_on', None))
+    service = SignalService(Client(key, None), [row['id'] for row in catalog['locations']],
+                            mock=args.mock)
     places = PlaceService(os.getenv('NAVER_SEARCH_CLIENT_ID'), os.getenv('NAVER_SEARCH_CLIENT_SECRET'))
     server = ThreadingHTTPServer((args.host, args.port), make_handler(service, None if args.mock else places, RouteService()))
     print(f'Signal proxy http://{args.host}:{args.port} (mock={args.mock})', flush=True)

@@ -22,6 +22,13 @@
 | `GET /signals/{id}`, `GET /places/search`, `GET /health` | 공개 운영 주소에서는 등록 기기의 `Authorization: Bearer …` 헤더를 사용한다. 신호 API가 제한을 걸면 `Retry-After`를 전달한다. `/health`의 `api_calls`와 `api_calls_day`는 한국 날짜별 T-Data 상류 호출량과 날짜(`YYYY-MM-DD`)다. 일반인용 앱에 카운터를 이식할 때 `ApiCallCounter.tsx`의 자정 표시 갱신을 함께 적용한다. |
 | `POST /crossing-options` | 같은 기기 토큰으로 경로의 보행 링크 ID 목록을 `{ links }`에 담아 보내고 대안 목록을 받는다. `choices: []`도 정상 응답이다. `server/crossing_options.py`, `rubik_pi/server/access_gateway.py`. |
 | `POST /v1/invites/redeem` | 앱에 포함된 배포용 등록 코드와 설치별 난수로 기기를 등록한다. 앱은 기기 토큰을 SecureStore에 저장한다. 운영 초대가 열려 있으면 등록 횟수와 만료 기간에 제한이 없다. [운영 및 재빌드](server/README.md#앱-서버-주소와-등록) |
+| `GET /v1/walkability` | 앱의 기존 조회 Bearer 인증을 사용한다. `west`, `south`, `east`, `north`는 WGS84 경위도다. `{"version":1,"links":[{"road_id":123,"status":"blocked","observed_at_ms":1795840200000}],"truncated":false}` 형식이다. 확정 상태가 없으면 `links: []`다. [범위와 결과 제한](server/README.md#보드-관측과-링크-통행-상태) |
+| `GET /v1/walkability/snapshot` | 기존 조회 Bearer로 전 범위 `{version: 1, network_sha256, links}`를 가져온다. `links`는 라우팅에서 사용하는 공개 확정 상태이며 `road_id` 오름차순이다. 같은 `ETag`를 `If-None-Match`로 보내면 본문 없는 `304`를 반환한다. 기능 미설정은 `404`, DB 장애는 `503`이다. |
+| `GET /routes`의 `routes[].walkability` | 경로에 사용된 링크의 확정 상태를 같은 형식으로 반환한다. 운영 서버에 이벤트 기능이 없으면 이 필드가 생략될 수 있다. 서버는 확정 불가 링크를 경로에서 제외한다. |
+
+2026-11-29 운영 HTTPS에서 기존 앱 인증으로 기본 조회 `200`과 조건부 `304`를 확인했다. 보드 업로드를 활성화했고 검증 직후 운영 관측 DB는 비어 있었다. [운영 확인](server/README.md#운영-보드-업로드와-관측-db) · [로컬 검증](server/README.md#로컬-검증-주소)
+
+`network_sha256`은 `SELECT id,bgng_lnkg_id,end_lnkg_id,crswk,coordinates FROM roads ORDER BY id`의 행을 `json.dumps(row,ensure_ascii=False,separators=(',', ':')).encode('utf-8') + b'\n'`으로 직렬화한 바이트를 순서대로 SHA-256에 누적한 값이다. `coordinates`는 DB 원문 문자열이고, 앱 DB 파일 전체의 해시는 쓰지 않는다.
 
 이식 후에는 새 앱 데이터에서 외부 서버에 자동 등록되는지, 기존 앱 데이터와 배포용 APK가 각각 동작하는지 확인한다. 서울역–신촌역은 추천·최단 구분, 연속 경사색 및 신호 표식을 함께 볼 수 있는 회귀 경로다. 횡단 대안이 없는 운영 응답과 선택 가능한 대안이 있는 테스트 입력을 모두 확인한다.
 
@@ -47,3 +54,12 @@
 - 자료를 다시 생성하려면 Python 환경에 `pyproj`를 마련해 `python rubik_pi/mobile/scripts/build_seoul_signal_data.py <워크스페이스 경로>`를 실행한다. 일반인용 앱에서 적용할 때는 생성 자산, 시설별 매칭, 실시간 검증, 자료 보기 컴포넌트를 함께 가져오고 Android·iOS에서 경로 양방향과 보류 구간을 검증한다. 서버 응답의 기존 `crosswalk_candidates` 링크 범위와 `/signals/{itstId}` 필드를 사용한다.
 - 지도 상세에서 교차로 핀을 선택하면 `crosswalkMapLinks.ts`가 앱 SQLite의 `crosswalk_road_candidates`와 `roads`를 시설 ID로 연결한다. 시설 중심은 링크 안쪽 20–80% 구간에서 5m 이내, 양끝 보행등은 링크 양끝에서 각각 10m 이내여야 한다. 보행등 축과의 각도 35° 이내 및 길이 비율 0.6–1.6을 통과한 유일한 링크의 전체 좌표를 그린다. 다른 시설과 링크를 공유하거나 후보가 여럿이면 해당 선을 표시할 근거가 부족하다. 동봉 DB에서 1,599곳의 링크를 찾았고 해당 교차로는 1,114곳이다.
 - 지도와 신호 목록은 같은 응답을 사용한다. 해당 방위의 유효한 실시간 응답을 녹색·적색으로, 값이 없거나 만료·모의 응답이면 보행 링크 곡선을 따르는 회색 점선으로 표시한다. 경로의 신호 상세는 도보 안내 테스트 모드 응답을 재사용하며, 교차로 핀에서 조회하는 동안 돌아가는 경로 수집에서는 같은 ID를 제외한다. 이식 시 `App.tsx`, `SignalPanel.tsx`, `CrosswalkSignalLegend.tsx`, `seoulSignalReference.ts`, `signalTiming.ts`, `crosswalkMapLinks.ts`와 `navigation.ts`의 링크 자르기 함수를 함께 적용한다.
+
+## 현장 보행로 통행 상태
+
+- 앱 시작과 전경 복귀 시 인증된 `GET /v1/walkability/snapshot`을 조회한다. `links[]`는 `road_id`, `status` (`passable` 또는 `blocked`), `observed_at_ms`를 담는다. `network_sha256`이 내장 DB의 논리 지문과 일치하면 서버 주소별로 스냅샷과 `ETag`를 기기에 저장한다. 새 응답에는 전체 상태가 들어 있고 `304`면 기존 상태를 재사용한다. 저장한 지문은 `walkNetwork.ts`에 있으며 DB를 교체할 때 [같은 계산 규약](#공통-서버-규약)으로 갱신한다.
+- 관리자 앱에서 보드의 일반 촬영 종료를 확인하면 서버 스냅샷을 다시 요청한다. 종료 시 대기 중인 업로드가 있으면 대기열이 비워졌을 때 한 번 더 조회한다. 상시 GPS 위치 표시는 `useForegroundWalk.ts`의 전경 구독을 메인 지도와 도보 안내가 함께 사용한다.
+- 지도에서 `보행로 통행 상태`를 켜면 기존 `roads.id` 좌표에 적용하며 표시 여부는 다음 실행에 이어진다. 레이어가 활성인 동안 20초 간격으로 재확인하고 백그라운드 진입 시 요청을 취소한다. 새 조회가 실패하면 마지막으로 저장한 상태라고 명시한다. 인증 거절 또는 보행망 버전 불일치가 확인되면 해당 서버의 저장본을 폐기한다. 선을 누르면 관측 시각을 KST로 표시한다.
+- 스냅샷 기능이 없는 구 서버에서 저장본이 없으면 `GET /v1/walkability?west=…&south=…&east=…&north=…`를 사용한다. 가로·세로 폭이 각각 0.03° 이하이고 안쪽 보행망 표시가 가능한 화면에서만 조회한다. `truncated`는 부분 응답으로 표시한다. 상태가 오지 않은 링크는 미확인 상태다.
+- `GET /routes`의 `routes[].walkability`는 해당 경로에서 사용한 링크의 같은 레코드 배열이다. 관리자 앱은 실제 `routes[].links[].id`와 일치하는 것만 경로 카드에 집계한다. 빈 배열은 확인된 통행 정보 없음, 필드 누락 또는 잘못된 필드는 기존 경로 카드로 처리한다. 앱은 서버가 계산한 경로를 표시한다.
+- 일반인용 앱 이식 범위는 `walkability.ts`, `walkabilitySnapshot.ts`, `useWalkability.ts`, `WalkabilityLegend.tsx`, 지도 연결과 경로 응답·카드 변경이다. 정적 DB 지문과 서버 지문을 대조하고, 앱 인증과 기기 저장, 빈 배열·미지원 응답 처리도 함께 적용한다. 촬영 보관함의 링크 갱신 후보는 앱 안에서 별도로 계산된다.

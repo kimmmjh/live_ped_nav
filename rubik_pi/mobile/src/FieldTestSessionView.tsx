@@ -262,7 +262,7 @@ export function FieldTestSessionView({ session, connection, onBack }: {
       for (const record of records) {
         if (controller.signal.aborted) return;
         if (saved.has(record.id)) continue;
-        const photo = await getFieldTestPhoto(connection, record.id);
+        const photo = await getFieldTestPhoto(connection, record.id, session.capture_kind);
         if (controller.signal.aborted) return;
         await saveFieldTestPhoto(photo);
         if (!controller.signal.aborted) setSavedCount(++done);
@@ -488,7 +488,7 @@ function PhotoDetail({ item, connection, match, link, gap, matching, onBack, pos
     async function load() {
       try {
         const cached = await getSavedFieldTestPhoto(record.id).catch(() => null);
-        const result = cached ?? (connection ? await getFieldTestPhoto(connection, record.id) : null);
+        const result = cached ?? (connection ? await getFieldTestPhoto(connection, record.id, record.capture_kind) : null);
         if (!mounted) return;
         setSaved(Boolean(cached));
         setPhoto(result);
@@ -501,7 +501,7 @@ function PhotoDetail({ item, connection, match, link, gap, matching, onBack, pos
     }
     void load();
     return () => { mounted = false; };
-  }, [connection, record.id, revision]);
+  }, [connection, record.id, record.capture_kind, revision]);
 
   // A horizontal swipe on the photo moves to the neighboring capture. Raw touch events are used because
   // the surrounding vertical ScrollView keeps the responder for drags.

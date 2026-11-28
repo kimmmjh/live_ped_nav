@@ -1,0 +1,403 @@
+{
+  "checkedAt": "2026-11-28T17:01:29.237568+00:00",
+  "groups": [
+    {
+      "name": "역삼금호어울림",
+      "ids": [
+        "175",
+        "3043"
+      ],
+      "locations": [
+        {
+          "id": "175",
+          "name": "역삼금호어울림",
+          "latitude": 37.4926506,
+          "longitude": 127.0340999
+        },
+        {
+          "id": "3043",
+          "name": "역삼금호어울림",
+          "latitude": 37.4926267,
+          "longitude": 127.0341101
+        }
+      ],
+      "evidence": {
+        "175": {
+          "result": "available",
+          "directions": [
+            "et"
+          ]
+        },
+        "3043": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": "175"
+    },
+    {
+      "name": "우리은행중화(연등)",
+      "ids": [
+        "21066",
+        "22358"
+      ],
+      "locations": [
+        {
+          "id": "21066",
+          "name": "우리은행중화(연등)",
+          "latitude": 37.6064612,
+          "longitude": 127.0785712
+        },
+        {
+          "id": "22358",
+          "name": "우리은행중화(연등)",
+          "latitude": 37.6064612,
+          "longitude": 127.0785712
+        }
+      ],
+      "evidence": {
+        "21066": {
+          "result": "available",
+          "directions": [
+            "nt"
+          ]
+        },
+        "22358": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": "21066"
+    },
+    {
+      "name": "구로세무서(연등)",
+      "ids": [
+        "23766",
+        "92010"
+      ],
+      "locations": [
+        {
+          "id": "23766",
+          "name": "구로세무서(연등)",
+          "latitude": 37.5145987,
+          "longitude": 126.901334
+        },
+        {
+          "id": "92010",
+          "name": "구로세무서(연등)",
+          "latitude": 37.5145987,
+          "longitude": 126.901334
+        }
+      ],
+      "evidence": {
+        "23766": {
+          "result": "stale",
+          "directions": [
+            "nw"
+          ]
+        },
+        "92010": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": "23766"
+    },
+    {
+      "name": "무지개아파트(연등)",
+      "ids": [
+        "23980",
+        "43980"
+      ],
+      "locations": [
+        {
+          "id": "23980",
+          "name": "무지개아파트(연등)",
+          "latitude": 37.4882895,
+          "longitude": 127.0274893
+        },
+        {
+          "id": "43980",
+          "name": "무지개아파트(연등)",
+          "latitude": 37.4882895,
+          "longitude": 127.0274893
+        }
+      ],
+      "evidence": {
+        "23980": {
+          "result": "no_pedestrian_signal",
+          "directions": []
+        },
+        "43980": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": null
+    },
+    {
+      "name": "서울스퀘어앞",
+      "ids": [
+        "2889",
+        "90060"
+      ],
+      "locations": [
+        {
+          "id": "2889",
+          "name": "서울스퀘어앞",
+          "latitude": 37.5561511,
+          "longitude": 126.9730511
+        },
+        {
+          "id": "90060",
+          "name": "서울스퀘어앞",
+          "latitude": 37.5561511,
+          "longitude": 126.9730511
+        }
+      ],
+      "evidence": {
+        "2889": {
+          "result": "available",
+          "directions": [
+            "et",
+            "wt"
+          ]
+        },
+        "90060": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": "2889"
+    },
+    {
+      "name": "난곡사거리",
+      "ids": [
+        "3107",
+        "3701"
+      ],
+      "locations": [
+        {
+          "id": "3107",
+          "name": "난곡사거리",
+          "latitude": 37.4818388,
+          "longitude": 126.9145912
+        },
+        {
+          "id": "3701",
+          "name": "난곡사거리",
+          "latitude": 37.4818388,
+          "longitude": 126.9145912
+        }
+      ],
+      "evidence": {
+        "3107": {
+          "result": "available",
+          "directions": [
+            "et",
+            "wt"
+          ]
+        },
+        "3701": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": "3107"
+    },
+    {
+      "name": "페어필드바이메리어트",
+      "ids": [
+        "3764",
+        "90000"
+      ],
+      "locations": [
+        {
+          "id": "3764",
+          "name": "페어필드바이메리어트",
+          "latitude": 37.5173171,
+          "longitude": 126.9092743
+        },
+        {
+          "id": "90000",
+          "name": "페어필드바이메리어트",
+          "latitude": 37.5173171,
+          "longitude": 126.9092743
+        }
+      ],
+      "evidence": {
+        "3764": {
+          "result": "available",
+          "directions": [
+            "nw"
+          ]
+        },
+        "90000": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": "3764"
+    },
+    {
+      "name": "구로세무서",
+      "ids": [
+        "3766",
+        "90010"
+      ],
+      "locations": [
+        {
+          "id": "3766",
+          "name": "구로세무서",
+          "latitude": 37.5139722,
+          "longitude": 126.8996104
+        },
+        {
+          "id": "90010",
+          "name": "구로세무서",
+          "latitude": 37.5139722,
+          "longitude": 126.8996104
+        }
+      ],
+      "evidence": {
+        "3766": {
+          "result": "stale",
+          "directions": [
+            "nw"
+          ]
+        },
+        "90010": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": "3766"
+    },
+    {
+      "name": "문래동사거리",
+      "ids": [
+        "3786",
+        "90020"
+      ],
+      "locations": [
+        {
+          "id": "3786",
+          "name": "문래동사거리",
+          "latitude": 37.5131659,
+          "longitude": 126.8972737
+        },
+        {
+          "id": "90020",
+          "name": "문래동사거리",
+          "latitude": 37.5131659,
+          "longitude": 126.8972737
+        }
+      ],
+      "evidence": {
+        "3786": {
+          "result": "available",
+          "directions": [
+            "ne",
+            "se",
+            "sw",
+            "nw"
+          ]
+        },
+        "90020": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": "3786"
+    },
+    {
+      "name": "이비스호텔",
+      "ids": [
+        "4165",
+        "65534"
+      ],
+      "locations": [
+        {
+          "id": "4165",
+          "name": "이비스호텔",
+          "latitude": 37.5054421,
+          "longitude": 127.057395
+        },
+        {
+          "id": "65534",
+          "name": "이비스호텔",
+          "latitude": 37.5054421,
+          "longitude": 127.057395
+        }
+      ],
+      "evidence": {
+        "4165": {
+          "result": "available",
+          "directions": [
+            "et",
+            "wt"
+          ]
+        },
+        "65534": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": "4165"
+    },
+    {
+      "name": "아이파크논현",
+      "ids": [
+        "4166",
+        "65535"
+      ],
+      "locations": [
+        {
+          "id": "4166",
+          "name": "아이파크논현",
+          "latitude": 37.5105751,
+          "longitude": 127.0366634
+        },
+        {
+          "id": "65535",
+          "name": "아이파크논현",
+          "latitude": 37.5105844,
+          "longitude": 127.0366663
+        }
+      ],
+      "evidence": {
+        "4166": {
+          "result": "no_pedestrian_signal",
+          "directions": []
+        },
+        "65535": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": null
+    },
+    {
+      "name": "역촌초교후문입구",
+      "ids": [
+        "4213",
+        "9001"
+      ],
+      "locations": [
+        {
+          "id": "4213",
+          "name": "역촌초교후문입구",
+          "latitude": 37.6024652,
+          "longitude": 126.9158339
+        },
+        {
+          "id": "9001",
+          "name": "역촌초교후문입구",
+          "latitude": 37.6024652,
+          "longitude": 126.9158339
+        }
+      ],
+      "evidence": {
+        "4213": {
+          "result": "available",
+          "directions": [
+            "et"
+          ]
+        },
+        "9001": {
+          "result": "no_response"
+        }
+      },
+      "preferredId": "4213"
+    }
+  ]
+}

@@ -4,9 +4,11 @@ import { fetchWalkingRoutes } from "./routesApi";
 import type { Place } from "./PlaceSearch";
 
 import type { RouteElevation } from "./routeSlope";
+import type { LinkWalkability } from './walkability';
 
 export type WalkingRoute = {
   links?: {id:number;from_fraction:number;to_fraction:number;crswk:number}[];
+  walkability?: LinkWalkability[];
   recommended?: boolean;
   strategies?: ("distance" | "turns" | "crossings" | "gentle" | "recommended")[];
   strategy_labels?: string[];
