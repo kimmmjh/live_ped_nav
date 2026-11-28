@@ -7,7 +7,7 @@ export type CrossingResponse = { data?: Snapshot; at: number; error?: string };
 
 // One serial queue, one response per intersection shared by all of its crossings.
 export function useRouteCrossingSignals(crossings: RouteCrossing[], session:string, enabled=true) {
-  const idsKey = JSON.stringify([...new Set(crossings.flatMap(c => c.intersection ? [c.intersection.id] : []))].sort());
+  const idsKey = JSON.stringify([...new Set(crossings.flatMap(c => c.intersection && c.direction ? [c.intersection.id] : []))].sort());
   const ids: string[] = useMemo(() => JSON.parse(idsKey), [idsKey]);
   const [responses, setResponses] = useState<Record<string, CrossingResponse>>({});
   const policy=useRef<Set<string>|null>(null);

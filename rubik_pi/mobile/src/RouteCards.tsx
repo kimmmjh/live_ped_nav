@@ -45,7 +45,7 @@ export function RouteCards({ routes, selectedIndex, onSelect, notes = [], signal
     if (index !== selectedIndex) onSelect(index);
   };
   return <View style={{ marginHorizontal: -12 }}>
-    <ScrollView key={width} ref={scroll} style={{ height: 172, flexGrow: 0 }} horizontal showsHorizontalScrollIndicator={false}
+    <ScrollView key={width} ref={scroll} style={{ height: 200, flexGrow: 0 }} horizontal showsHorizontalScrollIndicator={false}
       snapToInterval={stride} snapToAlignment="start" decelerationRate="fast" disableIntervalMomentum
       contentContainerStyle={{ paddingHorizontal: sideInset, paddingVertical: 4 }}
       contentOffset={{ x: selectedIndex * stride, y: 0 }}

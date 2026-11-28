@@ -7,7 +7,7 @@
 | 기능 | 관리자 앱 구현 | 일반인용 앱에 적용할 때 확인할 점 |
 | --- | --- | --- |
 | 경사·횡단·회전 선호도와 추천, 최근 경로 | `routePreferences.ts`, `useRoutePreferences.ts`, `routeHistory.ts`, `useRouteHistory.ts`, `MapSettings.tsx`, `PlaceSearch.tsx`, `RouteCards.tsx` | 일반인용 앱에 해당 기능이 있다. 선호도와 최근 경로 최대 20개의 기존 저장 형식, 재검색 시 최신 선호도 적용을 확인한다. |
-| 고도 그래프와 지도 경사 | `RouteSlopeProfile.tsx`, `routeSlope.ts`, `App.tsx` | 그래프의 세로값은 고도이고, 색은 오르막·내리막 절대 경사율이다. 0·3·6·10·15%에 초록·노랑·주황·빨강·보라를 두고 연결된 전체 선에 그라데이션을 적용한다. 신호등이 있는 횡단시설의 경로 위치는 세로선으로 표시한다. 일반인용 앱에 이식할 때 Expo 호환 `react-native-svg`, 고정 범례, 서버 `grade_percent`와 샘플 기반 대체 계산을 함께 적용한다. 지도 선은 방향을 반영한 경사 구간 색으로 표시한다. |
+| 고도 그래프와 지도 경사 | `RouteCards.tsx`, `RouteSlopeProfile.tsx`, `routeSlope.ts`, `App.tsx` | 그래프는 거리별 고도선을 그리고 경사율 −15·−6·0·+6·+15%를 보라·파랑·초록·주황·빨강으로 보간한다. 고도선 아래는 같은 위치의 색으로 옅게 채우고 신호등 위치는 세로선으로 표시한다. 이식할 때 SVG 선·면과 범례, 서버의 부호 있는 `grade_percent`, 샘플 기반 대체 계산, 경로 카드 높이를 함께 적용한다. 지도 경사 선은 기존 구간 색을 사용한다. |
 | 도보 안내와 재탐색 | `WalkingGuide.tsx`, `walkingGuidance.ts`, `navigation.ts`, `useNavigationReroute.ts`, `useForegroundWalk.ts`, `simulatedWalk.ts` | 두 앱에서 회전 안내, 예상 시간, 도착·이탈 판정, GPS 시뮬레이션을 비교한다. 관리자 앱에는 Android GPS 스트림이 지연될 때 일회성 위치 조회로 보완하는 경로가 있다. |
 | 횡단별 신호와 대안 | `routeCrossings.ts`, `signalTiming.ts`, `signalPolling.ts`, `signalCycles.ts`, `useRouteSignalCycles.ts`, `useCrossingChoices.ts`, `CrossingChoiceGuide.tsx`, `PaceNotice.tsx` | 관리자 앱의 T Data 방향 매칭과 유효 시간 검사를 비교한다. 신호·대안이 없는 경로와 오래된 관측도 함께 확인한다. |
 | 외부 운영 서버 인증 | `signalApi.ts`와 경로·장소·신호·횡단 대안 호출부 | 일반인용 앱이 공개 운영 주소를 사용하게 할 때 `signalApi.ts`의 요청 및 등록 흐름을 적용한다. 두 앱의 SecureStore와 초대 링크 스킴은 앱별 설정을 사용한다. 배포용 등록 코드는 `.env.local`에 둔다. |
@@ -19,7 +19,7 @@
 | API | 규약 및 서버 구현 |
 | --- | --- |
 | `GET /routes` | `prefer_slope`, `prefer_crossings`, `prefer_turns`는 `low`, `normal`, `high` 중 하나다. 명시한 선호도 요청은 추천 경로를 먼저 반환하고, 기존 요청은 최단 경로를 먼저 반환한다. 응답은 `routes[].strategies`, 추천 메타데이터와 고도 샘플을 포함한다. `server/routing.py`, `server/route_costs.py`, `server/elevation.py`. |
-| `GET /signals/{id}`, `GET /places/search`, `GET /health` | 공개 운영 주소에서는 등록 기기의 `Authorization: Bearer …` 헤더를 사용한다. 신호 API가 제한을 걸면 `Retry-After`를 전달한다. `server/signals.py`, `rubik_pi/server/access_gateway.py`. |
+| `GET /signals/{id}`, `GET /places/search`, `GET /health` | 공개 운영 주소에서는 등록 기기의 `Authorization: Bearer …` 헤더를 사용한다. 신호 API가 제한을 걸면 `Retry-After`를 전달한다. `/health`의 `api_calls`와 `api_calls_day`는 한국 날짜별 T-Data 상류 호출량과 날짜(`YYYY-MM-DD`)다. 일반인용 앱에 카운터를 이식할 때 `ApiCallCounter.tsx`의 자정 표시 갱신을 함께 적용한다. |
 | `POST /crossing-options` | 같은 기기 토큰으로 경로의 보행 링크 ID 목록을 `{ links }`에 담아 보내고 대안 목록을 받는다. `choices: []`도 정상 응답이다. `server/crossing_options.py`, `rubik_pi/server/access_gateway.py`. |
 | `POST /v1/invites/redeem` | 앱에 포함된 배포용 등록 코드와 설치별 난수로 기기를 등록한다. 앱은 기기 토큰을 SecureStore에 저장한다. 운영 초대가 열려 있으면 등록 횟수와 만료 기간에 제한이 없다. [운영 및 재빌드](server/README.md#앱-서버-주소와-등록) |
 
@@ -37,4 +37,13 @@
 
 - Android와 iOS는 `rubik_pi/mobile/modules/board-ssh`의 같은 Go SSH·SFTP 엔진으로 보드를 연결한다. Expo의 Kotlin·Swift 어댑터는 기존 `BoardSsh` API를 제공한다. 비밀번호 인증, 원격 종료 코드와 표준 출력·오류, SFTP 전송 진행률, 권한 `600` 파일 및 연결 종료를 양쪽에서 같은 방식으로 처리한다. 일반인용 앱에 보드 설치 기능을 이식할 때만 이 모듈과 Expo 빌드 플러그인을 함께 옮긴다. [보드 설치 및 점검](board_setup/README.md)
 - `BoardInstaller.tsx`와 `boardSetup.ts`에서 SSH로 `qairt-libs`, `qairt-dsp-binaries`, `qcom-fastrpc1`의 설치 여부와 버전, QNN HTP 라이브러리 및 FastRPC cDSP 장치 존재를 읽는다. 별도 점검 버튼과 설치 전 단계에서 같은 조회를 쓴다. [보드 설치 및 점검](board_setup/README.md)
-- `FieldTestSessionView.tsx`는 촬영 보관함 세션 헤더에서 `세션 목록`, 날짜와 시간 두 줄 및 보드 이름, `저장` 버튼을 왼쪽부터 배치한다. 저장 진행률과 완료 상태는 사진 수 줄에 표시한다. 보드 연결 정보가 없으면 `BoardInstaller.tsx`의 `(권장)` 안내를 펼쳐 시작한다.
+- `FieldTestSessionView.tsx`는 촬영 보관함 세션 헤더에서 `목록`, 가운데 한 줄 촬영 시각(`261128 16:30`)과 그 아래 보드 이름, `저장`을 배치한다. 저장 진행률과 완료 상태는 저장 중이거나 완료됐을 때 표시한다. 보드 연결 정보가 없으면 `BoardInstaller.tsx`의 `(권장)` 안내를 펼쳐 시작한다.
+
+## 서울시 시설별 보행 신호 시험
+
+- `rubik_pi/mobile/assets/seoulSignalReference.json`에는 서로를 향하는 보행등 면 11,863쌍과 그중 11월 22·26·28일 반복 수신 조건에 맞는 T-Data 방향 배정 2,783곳을 담았다. `routeCrossings.ts`는 `crosswalk_candidates[].id`를 문자열로 연결하고 실제 선택된 링크와 사용 구간, 시설 좌표, 보행등 두 면과의 정렬을 확인한다. 다른 시설 ID를 묶는 거리 기반 그룹화는 제거했다. 양끝 좌표는 EPSG:5186에서 WGS84로 변환한 후보 위치다. [원본과 필터](../../Rubik_Pi_3/docs/jobs/seoul_crosswalk_signals_20261128/APP_HANDOFF.md)
+- **설정 → 도보 안내 테스트 모드**에서 경로 미리보기와 안내에 시설별 신호 조회가 열린다. 정확한 `itst_id`와 `field_prefix`로 조회하고, 현재값은 송신 시각과 응답 지연까지 합쳐 30초 이내이며 적·녹 상태와 양의 잔여시간이 함께 유효할 때 표시한다. 보류 시설은 구간을 보존하고 다른 방위를 대신 읽지 않는다. 실시간과 모의 응답을 화면에서 구별한다. 현장 점등과의 일치와 상시 경로 비용 반영은 검증 범위 밖이다.
+- `SignalReference.tsx`는 경찰청 자료에서 일반 요일 7일을 연결한 사거리 106곳의 시간대별 교차로 주기와 성수사거리의 날짜가 있는 관측 19주기를 표시한다. 이름과 위치를 독립적으로 대조해 경로 DB의 그룹 번호 102개와 일반 지도 신호 패널의 T-Data ID 93개를 연결했다. 두 접근 경로의 합집합은 106곳이다. 어느 쪽인지 경합하는 자료는 억제한다. 운영계획의 시작 시각은 개별 보행등의 전환 시각으로 사용하지 않는다. 휴일·예약 예외와 녹색·점멸 복원은 화면에 포함하지 않았다. [공식 요일 코드](https://www.utic.go.kr/guide/utisRefSig.do)
+- 자료를 다시 생성하려면 Python 환경에 `pyproj`를 마련해 `python rubik_pi/mobile/scripts/build_seoul_signal_data.py <워크스페이스 경로>`를 실행한다. 일반인용 앱에서 적용할 때는 생성 자산, 시설별 매칭, 실시간 검증, 자료 보기 컴포넌트를 함께 가져오고 Android·iOS에서 경로 양방향과 보류 구간을 검증한다. 서버 응답의 기존 `crosswalk_candidates` 링크 범위와 `/signals/{itstId}` 필드를 사용한다.
+- 지도 상세에서 교차로 핀을 선택하면 `crosswalkMapLinks.ts`가 앱 SQLite의 `crosswalk_road_candidates`와 `roads`를 시설 ID로 연결한다. 시설 중심은 링크 안쪽 20–80% 구간에서 5m 이내, 양끝 보행등은 링크 양끝에서 각각 10m 이내여야 한다. 보행등 축과의 각도 35° 이내 및 길이 비율 0.6–1.6을 통과한 유일한 링크의 전체 좌표를 그린다. 다른 시설과 링크를 공유하거나 후보가 여럿이면 해당 선을 표시할 근거가 부족하다. 동봉 DB에서 1,599곳의 링크를 찾았고 해당 교차로는 1,114곳이다.
+- 지도와 신호 목록은 같은 응답을 사용한다. 해당 방위의 유효한 실시간 응답을 녹색·적색으로, 값이 없거나 만료·모의 응답이면 보행 링크 곡선을 따르는 회색 점선으로 표시한다. 경로의 신호 상세는 도보 안내 테스트 모드 응답을 재사용하며, 교차로 핀에서 조회하는 동안 돌아가는 경로 수집에서는 같은 ID를 제외한다. 이식 시 `App.tsx`, `SignalPanel.tsx`, `CrosswalkSignalLegend.tsx`, `seoulSignalReference.ts`, `signalTiming.ts`, `crosswalkMapLinks.ts`와 `navigation.ts`의 링크 자르기 함수를 함께 적용한다.

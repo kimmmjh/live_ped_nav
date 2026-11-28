@@ -78,7 +78,7 @@ export function MapSettings({
           <View style={styles.row}>
             <View style={styles.description}>
               <Text style={styles.label}>도보 안내 테스트 모드</Text>
-              <Text style={styles.note}>안내에서 가상 GPS와 신호 주기 진단을 사용할 수 있어요.</Text>
+              <Text style={styles.note}>경로에서 시설별 신호를 조회하고 안내에서 가상 GPS로 시험해요.</Text>
             </View>
             <Switch accessibilityLabel="도보 안내 테스트 모드" value={testModeEnabled} onValueChange={onChangeTestMode}
               trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />

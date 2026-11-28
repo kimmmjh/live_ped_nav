@@ -25,6 +25,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8001/health
 
 두 `health` 명령의 기대값은 각각 `200`과 `401`이며 T Data 호출량을 소모하지 않는다. 공개 `8443`이 필요하면 VM에만 적용한 `nodeAttrs`의 `funnel` 권한, 테일넷의 MagicDNS 및 HTTPS 인증서를 유지한다. 전역 DNS 강제 적용은 이 구성에 필요하지 않다.
 
+팀 서버의 `/health`는 한국 날짜(`api_calls_day`, `YYYY-MM-DD`)와 그날의 실제 T Data 요청 시도 수(`api_calls`)를 돌려준다. 운영 서버는 일일 한도에 사용하는 `tdata-usage.sqlite3` 값을 읽으므로 재시작 후에도 수치가 이어진다. 자정 이후 새 날짜에 요청이 없으면 `0`이다. 로컬 기본 서버는 프로세스 메모리에서 같은 날짜 기준으로 집계한다.
+
 ## 앱 서버 주소와 등록
 
 관리 앱의 운영 주소와 배포용 등록 코드는 Git에서 제외되는 `rubik_pi/mobile/.env.local`의 `EXPO_PUBLIC_SIGNAL_API_URL`, `EXPO_PUBLIC_SIGNAL_ENROLLMENT_CODE`에 둔다. 주소나 배포용 코드가 바뀌면 JS 번들을 다시 생성한다. 일반인용 앱의 공개 게이트웨이 이식 범위는 [앱·서버 변경 기록](../NAVIGATION_PORTING.md)에 있다.

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crossingDirection, crossingSideNames, type RouteCrossing } from './routeCrossings';
+import { crossingDirection, type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import type { SignalCycle } from './signalCycles';
 import { crossingLabel } from './CrossingSignals';
@@ -39,7 +39,7 @@ export function SignalCycleDebug({crossings,responses,counts,cycles,now}:{
             {!rows.length&&<Text style={styles.note}>이 경로에 표시할 신호등이 없습니다.</Text>}
             {rows.map(row=><View key={row.key} style={styles.row}>
               <Text style={styles.title}>{row.name}</Text>
-              <Text style={styles.note}>itstId {row.id??'미확인'} · {row.direction?(crossingSideNames[row.direction]??row.direction)+'측':'방위 미확인'}</Text>
+              <Text style={styles.note}>itstId {row.id??'미확인'} · {row.direction?'API '+row.direction.toUpperCase():'방위 미확인'}</Text>
               <Text style={[styles.values,{fontWeight:'700',color:row.current.includes('녹색')?color.textSuccess:row.current.includes('적색')?color.textError:color.muted}]}>현재 상태 {row.current}</Text>
               {row.latest&&row.responseAt!==undefined&&<Text style={styles.note}>마지막 API 응답: {row.latest.status==='red'?'적색':row.latest.status==='green'?'녹색':'확인 불가'} · 남은 시간 {row.latest.remaining_seconds===null?'없음':`${Math.round(row.latest.remaining_seconds)}초`} ({time(row.responseAt)})</Text>}
               <Text style={styles.status}>{row.error?'조회 오류':!row.direction?'방위 매칭 대기':row.complete?'주기 수집 완료':row.cycle?'신호 전환 관측 중':'유효한 응답 대기'}</Text>

@@ -1,6 +1,6 @@
 import type { WalkingRoute } from './useWalkingRoute';
 import type { Intersection } from './intersections';
-import { crossingDirection, groupSignalCrossings, routeCrossings } from './routeCrossings';
+import { crossingDirection, routeCrossings } from './routeCrossings';
 import { cycleSignal, type SignalCycle } from './signalCycles';
 import { meters } from './walkingGuidance';
 import type { CrossingResponse } from './useRouteCrossingSignals';
@@ -10,7 +10,7 @@ export function choiceCrossings(choice:CrossingChoice,catalog:Intersection[]) {
 }
 export function compareCrossingChoice(choice:CrossingChoice,catalog:Intersection[],responses:Record<string,CrossingResponse>,counts:Record<string,number>,cycles:Record<string,SignalCycle>,along:number,speed:number|null,now:number) {
   if(speed===null||speed<0.3||speed>4||along>choice.start_m+2) return null;
-  const options=choiceCrossings(choice,catalog).map(cs=>groupSignalCrossings(cs,responses,counts));
+  const options=choiceCrossings(choice,catalog);
   if(options.some(cs=>cs.length!==2)) return null;
   const ids=new Set(options.flat().map(c=>c.intersection?.id));
   if(ids.size!==1||ids.has(undefined)) return null;

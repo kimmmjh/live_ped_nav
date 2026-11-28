@@ -31,17 +31,20 @@ export function slopeOverlays(elevation?: RouteElevation) {
 }
 // Fixed anchors let the same grade have the same color on every route.
 const gradeColors = [
+  { grade: -15, rgb: [126, 49, 181] },
+  { grade: -6, rgb: [35, 101, 217] },
   { grade: 0, rgb: [25, 137, 67] },
-  { grade: 3, rgb: [197, 153, 0] },
-  { grade: 6, rgb: [234, 112, 12] },
-  { grade: 10, rgb: [216, 50, 55] },
-  { grade: 15, rgb: [126, 49, 181] },
+  { grade: 6, rgb: [225, 114, 14] },
+  { grade: 15, rgb: [209, 44, 55] },
 ] as const;
+export const minProfileGrade = gradeColors[0].grade;
 export const maxProfileGrade = gradeColors[gradeColors.length - 1].grade;
 
 const cssColor = (rgb: readonly number[]) => `rgb(${rgb.join(', ')})`;
-export const profileGradeLegend = `linear-gradient(to right, ${gradeColors.map(({ grade, rgb }) =>
-  `${cssColor(rgb)} ${grade / maxProfileGrade * 100}%`).join(', ')})`;
+export const profileGradeLegend = gradeColors.map(({ grade, rgb }) => ({
+  offset: (grade - minProfileGrade) / (maxProfileGrade - minProfileGrade),
+  color: cssColor(rgb),
+}));
 
 function gradeColor(grade: number) {
   for (let i = 1; i < gradeColors.length; i++) {
@@ -76,13 +79,15 @@ export function profileDrawing(elevation: RouteElevation, width: number, height:
   const floor = (low + high - range) / 2;
   const y = (elevationMeters: number) => 4 + (height - 10) * (1 - (elevationMeters - floor) / range);
   const path = samples.map((sample, i) => `${i === 0 ? 'M' : 'L'}${xAt(sample.distance_m)} ${y(sample.elevation_m)}`).join(' ');
+  const baseline = height - 2;
+  const area = `${path} L${width - inset} ${baseline} L${inset} ${baseline} Z`;
   const grades = samples.slice(1).map((sample, i) => {
     const previous = samples[i];
     const span = sample.distance_m - previous.distance_m;
     const reported = elevation.segments?.[i]?.grade_percent;
     const grade = typeof reported === 'number' && Number.isFinite(reported) ? reported
       : (sample.elevation_m - previous.elevation_m) / span * 100;
-    return Math.min(maxProfileGrade, Math.abs(grade));
+    return Math.max(minProfileGrade, Math.min(maxProfileGrade, grade));
   });
   const stops = [{ offset: 0, color: gradeColor(grades[0]) }];
   grades.forEach((grade, i) => {
@@ -95,5 +100,5 @@ export function profileDrawing(elevation: RouteElevation, width: number, height:
     stops.push(...intermediateStops(leftGrade, grade, left, middle), { offset: middle, color: gradeColor(grade) },
       ...intermediateStops(grade, rightGrade, middle, right), { offset: right, color: gradeColor(rightGrade) });
   });
-  return { inset, path, stops, xAt };
+  return { inset, path, area, baseline, stops, xAt };
 }

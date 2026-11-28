@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, BackHandler, Keyboard, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, BackHandler, Keyboard, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { NaverMapView, NaverMapPolylineOverlay, NaverMapMarkerOverlay, type NaverMapViewRef } from "@mj-studio/react-native-naver-map";
 import { naverRegionToCenter } from "./src/mapRegion";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
@@ -7,7 +7,10 @@ import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { emptyWalkLayer, loadWalkLayer } from "./src/walkNetwork";
 import { visibleIntersections, allIntersections, type Intersection } from "./src/intersections";
-import { SignalPanel } from "./src/SignalPanel";
+import { SignalPanel, useIntersectionSignal } from "./src/SignalPanel";
+import { intersectionCrosswalks, intersectionCrosswalkSignals } from "./src/seoulSignalReference";
+import { loadCrosswalkMapLinks } from "./src/crosswalkMapLinks";
+import { crosswalkSignalColor } from "./src/CrosswalkSignalLegend";
 import { MapSettings } from "./src/MapSettings";
 import { hasBundledInvite, inviteCode, redeemBundledInvite, redeemInvite } from "./src/signalApi";
 
@@ -17,7 +20,7 @@ import { PlaceSearch, endpointName, type Endpoint, type Place } from "./src/Plac
 
 import { useWalkingRoute } from "./src/useWalkingRoute";
 
-import { groupSignalCrossings, routeCrossings, uniqueSignalMarkers } from "./src/routeCrossings";
+import { routeCrossings } from "./src/routeCrossings";
 import { useRouteCrossingSignals } from "./src/useRouteCrossingSignals";
 import { useRoutePreferences } from "./src/useRoutePreferences";
 import { useRouteHistory } from "./src/useRouteHistory";
@@ -55,7 +58,6 @@ const initialRegion = {
   latitudeDelta: 0.05,
   longitudeDelta: 0.05,
 };
-
 export default function App() {
   const [fontsLoaded, fontError] = useFonts(fonts);
   const [registering, setRegistering] = useState(hasBundledInvite);
@@ -113,6 +115,7 @@ export default function App() {
 
 function WalkMap() {
   const db = useSQLiteContext();
+  const { height } = useWindowDimensions();
   const [locating, setLocating] = useState(false);
   const locatingRef = useRef(false);
   const [locatedPlace, setLocatedPlace] = useState<Place | null>(null);
@@ -143,6 +146,7 @@ function WalkMap() {
   const [layer, setLayer] = useState(emptyWalkLayer);
   const [loadError, setLoadError] = useState(false);
   const [selected, setSelected] = useState<Intersection | null>(null);
+  const intersectionSignal = useIntersectionSignal(selected?.id);
   const { preferences, update: updatePreferences, error: preferencesError } = useRoutePreferences();
   const { history, remember, clearHistory } = useRouteHistory();
   const { routes, notes, requestKey, error: routeError, loading: routeLoading, retry } = useWalkingRoute(origin, destination, preferences);
@@ -207,50 +211,84 @@ function WalkMap() {
     setPicking(false);
     setTestPoint(null);
   };
-  const rawCrossings = useMemo(() => routeCrossings(route, allIntersections)
-    .filter(crossing => crossing.hasSignal === true || (crossing.hasSignal === undefined && crossing.intersection)), [route]);
+  const crossings = useMemo(() => routeCrossings(route, allIntersections)
+    .filter(crossing => crossing.hasSignal === true), [route]);
   const choiceResult = useCrossingChoices(route);
   const collectionCrossings = useMemo(() => [
-    ...rawCrossings,
+    ...crossings,
     ...(choiceResult?.choices ?? []).flatMap(choice => choiceCrossings(choice, allIntersections).flat()
       .map(crossing => ({ ...crossing, along: choice.start_m + crossing.along, endAlong: choice.end_m }))),
-  ], [rawCrossings, choiceResult]);
-  const shouldCollectSignals = endedCycleSession !== guideKey;
+  ], [crossings, choiceResult]);
+  const shouldCollectSignals = testModeEnabled && endedCycleSession !== guideKey;
   const { responses: crossingResponses, updatePollingIds } = useRouteCrossingSignals(collectionCrossings, guideKey, shouldCollectSignals);
   const crossingCounts = useCrossingCounts(collectionCrossings);
   const signalCycles = useRouteSignalCycles(guideKey, shouldCollectSignals, collectionCrossings, crossingResponses, crossingCounts);
+  const selectedCrossing = crossingSelection && crossingSelection.route === route
+    ? crossings.find(crossing => crossing.key === crossingSelection.key) : undefined;
+  const detailIntersection = selected ?? selectedCrossing?.intersection;
+  const detailIntersectionId = detailIntersection?.id;
+  const [detailLinks, setDetailLinks] = useState<{ id: string; links: Awaited<ReturnType<typeof loadCrosswalkMapLinks>> }>();
   useEffect(() => {
-    const update = () => updatePollingIds(routePollingIds(collectionCrossings, crossingResponses, crossingCounts, signalCycles,
-      guiding && position?.key === guideKey ? position : null, Date.now()));
+    if (!detailIntersectionId) return;
+    let active = true;
+    void loadCrosswalkMapLinks(db, intersectionCrosswalks(detailIntersectionId)).then(links => {
+      if (active) setDetailLinks({ id: detailIntersectionId, links });
+    }).catch(() => {
+      if (active) setDetailLinks(undefined);
+    });
+    return () => { active = false; };
+  }, [db, detailIntersectionId]);
+  const routeDetailId = selectedCrossing?.intersection?.id;
+  useEffect(() => {
+    const update = () => {
+      const ids = routePollingIds(collectionCrossings, crossingResponses, crossingCounts, signalCycles,
+        guiding && position?.key === guideKey ? position : null, Date.now());
+      if (routeDetailId && !ids.includes(routeDetailId)) ids.push(routeDetailId);
+      updatePollingIds(ids.filter(id => id !== selected?.id));
+    };
     update();
     const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
-  }, [collectionCrossings, crossingResponses, crossingCounts, signalCycles, guiding, position, guideKey, updatePollingIds]);
-  const crossings = useMemo(() => groupSignalCrossings(rawCrossings, crossingResponses, crossingCounts),
-    [rawCrossings, crossingResponses, crossingCounts]);
-  const signalMarkers = useMemo(() => uniqueSignalMarkers(crossings.filter(crossing => crossing.hasSignal === true),
-    crossingResponses, crossingCounts), [crossings, crossingResponses, crossingCounts]);
-  const selectedCrossing = crossingSelection && crossingSelection.route === route
-    ? crossings.find(crossing => crossing.key === crossingSelection.key) : undefined;
+  }, [collectionCrossings, crossingResponses, crossingCounts, signalCycles, guiding, position, guideKey,
+    routeDetailId, selected?.id, updatePollingIds]);
+  const focusSignal = (latitude: number, longitude: number) => {
+    followRef.current = false;
+    setFollowing(false);
+    map.current?.animateCameraTo({ latitude, longitude, zoom: height < 850 ? 18 : 18.5 });
+  };
+  const showIntersection = (point: Intersection) => {
+    if (picking || pickTarget) return;
+    setCrossingSelection(null);
+    setSelected(point);
+    focusSignal(point.latitude, point.longitude);
+  };
   const showCrossing = (crossing: typeof crossings[number]) => {
     if (!route || picking) return;
     setSelected(null);
     setCrossingSelection({ route, key: crossing.key });
-    followRef.current = false;
-    setFollowing(false);
-    map.current?.animateCameraTo({ latitude: crossing.center[1], longitude: crossing.center[0], zoom: 18 });
+    focusSignal(crossing.intersection?.latitude ?? crossing.center[1], crossing.intersection?.longitude ?? crossing.center[0]);
   };
   const profileSignals = useMemo(() => (routes ?? []).map(candidate => {
-    const markers = candidate === route ? signalMarkers : uniqueSignalMarkers(
-      routeCrossings(candidate, allIntersections).filter(crossing => crossing.hasSignal === true), crossingResponses, crossingCounts);
+    const markers = candidate === route ? crossings :
+      routeCrossings(candidate, allIntersections).filter(crossing => crossing.hasSignal === true);
     return markers.map(marker => ({ key: marker.key, distance: projectProgress(marker.center, candidate.coordinates).along }));
-  }), [routes, route, signalMarkers, crossingResponses, crossingCounts]);
+  }), [routes, route, crossings]);
   const [signalNow, setSignalNow] = useState(Date.now);
   useEffect(() => {
-    if (!rawCrossings.length) return;
+    if (!crossings.length || !testModeEnabled || !intersectionSignal.foreground) return;
     const timer = setInterval(() => setSignalNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [rawCrossings]);
+  }, [crossings.length, testModeEnabled, intersectionSignal.foreground]);
+  const routeDetailSignal = routeDetailId && shouldCollectSignals && intersectionSignal.foreground
+    ? crossingResponses[routeDetailId] : undefined;
+  const mapCrosswalks = detailIntersectionId && detailLinks?.id === detailIntersectionId ? intersectionCrosswalkSignals(detailIntersectionId,
+    selected ? intersectionSignal.snapshot : routeDetailSignal?.data,
+    selected ? intersectionSignal.elapsed : routeDetailSignal
+      ? Math.max(0, (Math.max(signalNow, intersectionSignal.now) - routeDetailSignal.at) / 1000) : 0)
+    .flatMap(crosswalk => {
+      const link = detailLinks.links.get(crosswalk.id);
+      return link ? [{ id: crosswalk.id, status: crosswalk.status, ...link }] : [];
+    }) : [];
   const routeCoords = useMemo(() => route?.coordinates.map(([longitude, latitude]) => ({ latitude, longitude })) ?? [], [route]);
   const slopeLines = useMemo(() => slopeOverlays(route?.elevation), [route]);
   const traveled = useMemo(() => guiding && route && position?.key === guideKey
@@ -274,8 +312,7 @@ function WalkMap() {
   }, [origin, destination, remember]);
   const intersections = useMemo(() => visibleIntersections(region), [region]);
 
-  const markers = useMemo(() => showMapDetails ? intersections.locations.filter(point =>
-    !signalMarkers.some(crossing => crossing.intersection?.id === point.id)) : [], [showMapDetails, intersections, signalMarkers]);
+  const markers = showMapDetails ? intersections.locations : [];
 
   useEffect(() => {
     let active = true;
@@ -378,6 +415,7 @@ function WalkMap() {
         isRotateGesturesEnabled={false}
         logoAlign="TopRight"
         logoMargin={{ top: 108, right: 12 }}
+        mapPadding={detailIntersection ? { bottom: Math.min(340, Math.round(height * 0.45)) } : undefined}
       >
         {showMapDetails && lines.map(line => (
           <NaverMapPolylineOverlay key={line.id} coords={line.coords} width={2} color="#2563EB" />
@@ -385,23 +423,35 @@ function WalkMap() {
         {markers.map(point => (
           <NaverMapMarkerOverlay key={`intersection-${point.id}`}
             latitude={point.latitude} longitude={point.longitude}
-            width={20} height={28}
+            width={20} height={28} zIndex={selected?.id === point.id ? 200 : 0}
             image={selected?.id === point.id ? require("./assets/signal-marker-selected.png") : require("./assets/signal-marker.png")}
             anchor={{ x: 0.5, y: 1 }}
             caption={{ text: point.name, minZoom: 16, textSize: 11 }}
-            onTap={() => { if (!picking) { setCrossingSelection(null); setSelected(point); } }} />
+            onTap={() => showIntersection(point)} />
         ))}
-        {signalMarkers.map(crossing => <NaverMapMarkerOverlay key={crossing.key}
+        {crossings.map(crossing => <NaverMapMarkerOverlay key={crossing.key}
           latitude={crossing.center[1]} longitude={crossing.center[0]} width={20} height={28} zIndex={200}
           isForceShowIcon={true} isHideCollidedMarkers={false} isHideCollidedSymbols={false}
           image={require("./assets/signal-marker-selected.png")} anchor={{ x: 0.5, y: 1 }}
-          caption={{ text: `${crossingLabel(crossing, crossingResponses[crossing.intersection?.id ?? ''], signalNow, crossingCounts[crossing.intersection?.id ?? ''])} · 자동매칭`, minZoom: 16, textSize: 11 }}
+          caption={{ text: crossingLabel(crossing, crossingResponses[crossing.intersection?.id ?? ''], signalNow,
+            crossingCounts[crossing.intersection?.id ?? ''], testModeEnabled), minZoom: 16, textSize: 11 }}
           onTap={() => showCrossing(crossing)} />)}
+        {selectedCrossing?.faces?.map(([longitude, latitude, bearing], index) => <NaverMapMarkerOverlay
+          key={`${selectedCrossing.key}-face-${index}`} latitude={latitude} longitude={longitude}
+          width={18} height={25} zIndex={201} image={{ symbol: 'blue' }}
+          caption={{ text: `보행등 ${index + 1} · ${bearing}°`, textSize: 11 }} />)}
         {routeCoords.length >= 2 && <NaverMapPolylineOverlay coords={routeCoords} width={6}
           color={slopeLines.length ? color.disabled : color.route} zIndex={100} />}
         {slopeLines.map((line, index) => <NaverMapPolylineOverlay key={index} coords={line.coords}
           width={6} color={line.color} zIndex={101} />)}
         {traveled.length >= 2 && <NaverMapPolylineOverlay coords={traveled} width={7} color={color.disabled} zIndex={102} />}
+        {mapCrosswalks.map(crosswalk => <React.Fragment key={crosswalk.id}>
+          <NaverMapPolylineOverlay coords={crosswalk.coords} width={11} color={color.surface} zIndex={150} />
+          {crosswalk.status === 'unknown' ? crosswalk.dashes.map((coords, index) =>
+            <NaverMapPolylineOverlay key={index} coords={coords} width={7} color={crosswalkSignalColor.unknown}
+              capType="Butt" zIndex={151} />)
+            : <NaverMapPolylineOverlay coords={crosswalk.coords} width={7} color={crosswalkSignalColor[crosswalk.status]} zIndex={151} />}
+        </React.Fragment>)}
         {guiding && position?.key === guideKey && <NaverMapMarkerOverlay
           latitude={position.fix.latitude} longitude={position.fix.longitude} width={22} height={28}
           tintColor={color.route} caption={{ text: testing ? "가상 위치" : "현재 위치", textSize: 12 }} />}
@@ -447,7 +497,7 @@ function WalkMap() {
       </View>}
       {(routeLoading || routeError || route) && !selected && !selectedCrossing && !guiding && !routeOpen && !pickTarget && <View style={[styles.routeInfo, (routeLoading || routeError) && styles.routeFeedback]}>
         {route && <CrossingSignals crossings={crossings} responses={crossingResponses} counts={crossingCounts} now={signalNow}
-          cycles={signalCycles} onSelect={showCrossing} />}
+          enabled={testModeEnabled} onSelect={showCrossing} />}
         {routeLoading ? <Text style={type.body}>도보 경로 찾는 중…</Text> : routeError ? <>
           <Text style={ui.error}>{routeError}</Text>
           <ActionButton label="다시 시도" variant="secondary" onPress={retry} style={styles.retry} />
@@ -507,10 +557,12 @@ function WalkMap() {
         }}
         onSettings={() => setSettingsOpen(true)}
         onRoute={onNavigationRoute} onStop={stopGuide} onPosition={onPosition} />}
-      {selected && <SignalPanel key={selected.id} intersection={selected} onClose={() => setSelected(null)} />}
+      {selected && <SignalPanel key={selected.id} intersection={selected} signal={intersectionSignal}
+        showMapSignals={mapCrosswalks.length > 0} onClose={() => setSelected(null)} />}
       {selectedCrossing && <CrossingSignalPanel crossing={selectedCrossing}
         response={crossingResponses[selectedCrossing.intersection?.id ?? '']}
-        count={crossingCounts[selectedCrossing.intersection?.id ?? '']} now={signalNow}
+        count={crossingCounts[selectedCrossing.intersection?.id ?? '']} now={signalNow} enabled={testModeEnabled}
+        showMapSignals={mapCrosswalks.length > 0}
         onClose={() => setCrossingSelection(null)} />}
       {!selected && !selectedCrossing && !routeOpen && !guiding && <Pressable accessibilityRole="button" accessibilityLabel="내 현위치로 지도 이동"
         accessibilityState={{ disabled: locating, busy: locating }} disabled={locating}

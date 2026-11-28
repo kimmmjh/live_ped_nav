@@ -1,17 +1,17 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crossingDirection, crossingSideNames, type RouteCrossing } from './routeCrossings';
-import { cycleSignal, cycleWait, type SignalCycle } from './signalCycles';
-import { isInvalidSignalData } from './signalTiming';
-import { estimateWait, formatEstimatedWait, shouldFetchSignal } from './walkingGuidance';
+import { crossingDirection, type RouteCrossing } from './routeCrossings';
+import { cycleWait, type SignalCycle } from './signalCycles';
+import { timedSignal } from './signalTiming';
+import { estimateWait, formatEstimatedWait } from './walkingGuidance';
 import { formatDistance } from './navigation';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { ActionButton } from './ActionButton';
 import { color, radius, type, ui } from './uiTheme';
 
-export function NavigationSignals({crossings,responses,counts,cycles,along,speed,now,onSkip}:{
+export function NavigationSignals({crossings,responses,counts,cycles,enabled,along,speed,now,onSkip}:{
   crossings:RouteCrossing[];responses:Record<string,CrossingResponse>;counts:Record<string,number>;
-  cycles:Record<string,SignalCycle>;along:number;speed:number|null;now:number;
+  cycles:Record<string,SignalCycle>;enabled:boolean;along:number;speed:number|null;now:number;
   onSkip: (key: string) => void;
 }) {
   const [width,setWidth]=useState(0);
@@ -23,27 +23,22 @@ export function NavigationSignals({crossings,responses,counts,cycles,along,speed
         const id=crossing.intersection?.id, response=id?responses[id]:undefined;
         const direction=crossingDirection(crossing,response?.data,id?counts[id]:undefined);
         const cycle=id&&direction?cycles[`${id}:${direction}`]:undefined;
-        const predicted=cycleSignal(cycle,now);
         const distance=Math.max(0,crossing.along-along);
-        const live=!predicted||shouldFetchSignal(distance,speed);
-        const signal=response?.data?.signals.find(s=>s.direction===direction);
         const elapsed=response?Math.max(0,(now-response.at)/1000):0;
-        const remaining=signal?.remaining_seconds==null?null:signal.remaining_seconds-elapsed;
-        const usable=!!(response?.data&&!response.error&&response.data.fresh&&signal&&!isInvalidSignalData(signal,response.data)&&
-          ['red','green'].includes(signal.status)&&remaining!==null&&remaining>0);
-        const current=live?(usable?{status:signal!.status,remaining:remaining!}:null):predicted;
+        const current=enabled&&!response?.error ? timedSignal(response?.data,direction,elapsed) : null;
         const eta=speed!==null&&speed>=0.3?distance/speed:null;
-        const realWait=live&&response?.data&&direction?estimateWait(response.data,direction,elapsed,distance,speed)?.wait:null;
-        const greenWait=live&&usable&&signal?.status==='green'&&eta!==null&&remaining!==null&&eta<remaining?0:null;
-        const wait=realWait??greenWait??(eta!==null?cycleWait(cycle,now,eta):null);
+        const realWait=current&&response?.data&&direction?estimateWait(response.data,direction,elapsed,distance,speed)?.wait:null;
+        const greenWait=current?.status==='green'&&!response?.data?.mock&&eta!==null&&eta<current.remaining?0:null;
+        const wait=realWait??greenWait??(enabled&&eta!==null?cycleWait(cycle,now,eta):null);
         const tint=current?.status==='red'?color.textError:current?.status==='green'?color.textSuccess:color.muted;
         return <View key={crossing.key} style={[styles.card,{width:Math.max(180,width-24)}]}>
           <View style={styles.header}><Text style={styles.small}>{index===0?'다음 신호등':`${index+1}번째 신호등`} · {formatDistance(distance)}</Text>
-            <Text style={styles.badge}>{live?'실시간':'주기 예측'}</Text></View>
+            {current && <Text style={styles.badge}>{response?.data?.mock?'모의':'실시간'}</Text>}</View>
           <Text numberOfLines={1} style={styles.name}>{crossing.facilityName||crossing.intersection?.name||'횡단보도'}
-            {direction && crossingSideNames[direction] ? ' · ' + crossingSideNames[direction] + '측' : ''}</Text>
-          <Text style={[styles.signal,{color:tint}]}>{current?`${current.status==='red'?'적색':'녹색'} · ${Math.ceil(current.remaining)}초 후 전환`:response?.error?'신호 조회 오류':!direction?'방위 매칭 대기':'새 신호 응답 대기'}</Text>
-          <Text style={styles.wait}>{wait===null?(eta===null?'평균 속도 수집 중':'예상 대기 계산 중'):wait===0?'평균 속도로 도착 시 대기 없음 예상':`평균 속도로 도착 시 약 ${formatEstimatedWait(wait)} 대기 예상`}</Text>
+            {crossing.direction ? ' · API ' + crossing.direction.toUpperCase() : ''}</Text>
+          <Text style={[styles.signal,{color:tint}]}>{current?`${current.status==='red'?'적색':'녹색'} · ${Math.ceil(current.remaining)}초`:
+            !crossing.direction?'시설 방향 배정 미확인':!enabled?'테스트 모드에서 신호 조회':response?.error?'신호 조회 오류':'최신 보행 신호 미확인'}</Text>
+          {wait!==null&&<Text style={styles.wait}>{wait===0?'평균 속도로 도착 시 대기 없음 예상':`평균 속도로 도착 시 약 ${formatEstimatedWait(wait)} 대기 예상`}</Text>}
           {index === 0 && <ActionButton variant="secondary" style={styles.skip} label="이 횡단보도 건너뛰기" onPress={() => onSkip(crossing.key)} />}
         </View>;
       })}

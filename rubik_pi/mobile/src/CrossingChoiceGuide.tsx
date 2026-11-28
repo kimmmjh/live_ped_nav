@@ -3,7 +3,6 @@ import { StyleSheet, Text, View } from 'react-native';
 import { ActionButton } from './ActionButton';
 import { compareCrossingChoice, type CrossingChoice } from './crossingChoices';
 import { allIntersections } from './intersections';
-import { crossingSideNames } from './routeCrossings';
 import type { SignalCycle } from './signalCycles';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import type { WalkingRoute } from './useWalkingRoute';
@@ -23,7 +22,7 @@ export function CrossingChoiceGuide({ choices, responses, counts, cycles, along,
   if (!choice) return null;
 
   const comparison = compareCrossingChoice(choice, allIntersections, responses, counts, cycles, along, speed, now);
-  const label = (directions: string[]) => directions.map(direction => crossingSideNames[direction] + '측').join(' → ');
+  const label = (directions: string[]) => directions.map(direction => direction.toUpperCase()).join(' → ');
   const seconds = (index: number) => Math.ceil(comparison!.seconds[index] / 10) * 10;
 
   return <View style={styles.card}>

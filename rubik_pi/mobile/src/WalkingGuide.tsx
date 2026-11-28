@@ -216,9 +216,9 @@ export function WalkingGuide({
         </View>}
         {paceNotice}
         {along !== null && !arrived && <NavigationSignals crossings={activeCrossings} responses={responses}
-          counts={counts} cycles={signalCycles} along={along} speed={speed} now={now}
+          counts={counts} cycles={signalCycles} enabled={testModeEnabled} along={along} speed={speed} now={now}
           onSkip={key => setSkipped(previous => ({ route, keys: [...(previous?.route === route ? previous.keys : []), key] }))} />}
-        {along !== null && !arrived && <CrossingChoiceGuide choices={choices} responses={responses} counts={counts}
+        {testing && along !== null && !arrived && <CrossingChoiceGuide choices={choices} responses={responses} counts={counts}
           cycles={signalCycles} along={along} speed={speed} now={now} onRoute={onRoute} />}
         {rerouteError && <Text style={ui.error}>경로를 다시 찾지 못했습니다. 기존 경로로 안내를 계속해요. {rerouteError}</Text>}
         <View style={styles.actions}>
