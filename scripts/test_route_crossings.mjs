@@ -120,6 +120,10 @@ assert.equal(uniqueSignalMarkers([duplicate('a',0,135),duplicate('b',20,135)],re
 const input=[duplicate('a',0),remote];
 assert.equal(uniqueSignalMarkers(input,response)[0],input[0]);
 assert.equal(input.length,2,'Display deduplication does not delete guidance passages');
+const remaining=uniqueSignalMarkers(input.filter(c=>c.endAlong+10>=100),response);
+assert.deepEqual(remaining.map(c=>c.key),['remote'],'After passing the first occurrence, the later visit still has a signal card');
+const cards=groupSignalCrossings([duplicate('a',0),duplicate('b',60),duplicate('c',100)],response);
+assert.equal(uniqueSignalMarkers(cards,response).length,1,'Cards collapse the same resolved signal even across separate 35m groups');
 console.log('Map markers deduplicate by intersection and matched direction without distance limits');
 
 // Real facility/road geometry: Yangji Building (Tdata 245), offset about 4.78m.

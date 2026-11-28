@@ -174,7 +174,7 @@ export function groupSignalCrossings(crossings: RouteCrossing[], responses: Reco
   }));
 }
 
-// Map presentation only: route guidance must retain separate crossing passages.
+// Shared marker/card presentation: retain separate passages in the underlying route.
 export function uniqueSignalMarkers(crossings: RouteCrossing[], responses: Record<string, { data?: Snapshot }> = {}, counts: Record<string, number> = {}): RouteCrossing[] {
   const seen = new Set<string>();
   return crossings.filter(crossing => {

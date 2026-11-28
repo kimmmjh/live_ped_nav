@@ -1,4 +1,3 @@
-import { isInvalidSignalData } from './signalTiming';
 import { crossingDirection, type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import type { SignalCycle } from './signalCycles';
@@ -18,10 +17,7 @@ export function routePollingIds(crossings:RouteCrossing[],responses:Record<strin
     const distance=valid?Math.max(0,crossing.along-position.along!):null;
     const speed=position?.fix.speed;
     const nearby=distance!==null&&shouldFetchSignal(distance,speed!==null&&speed!==undefined&&Number.isFinite(speed)&&speed>=0&&speed<=4?speed:null);
-    const response=responses[id];
-    const signal=response?.data?.signals.find(s=>s.direction===direction);
-    const invalid=!!response?.error||!!(response?.data&&signal&&(isInvalidSignalData(signal,response.data)||!response.data.fresh||signal.status==='unknown'));
-    if(!complete||nearby||invalid) ids.add(id);
+    if(!complete||nearby) ids.add(id);
   }
   return [...ids].sort();
 }

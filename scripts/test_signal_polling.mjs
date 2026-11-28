@@ -27,4 +27,9 @@ assert.deepEqual(poll([north],cycles,{...position(430),fix:{...position(430).fix
 console.log('Signal polling: collection, completion, proximity, passed crossings, deduplication and GPS freshness passed');
 
 responses['1'].data.signals[0].remaining_seconds=3500;
-assert.deepEqual(poll([north],cycles,null),['1'],'Invalid countdown resumes polling even with a stored cycle');
+assert.deepEqual(poll([north],cycles,null),[],'A far completed cycle does not restart because an old countdown was invalid');
+assert.deepEqual(poll([north],cycles,position(440)),['1'],'Nearby signals can still refresh an invalid countdown');
+responses['1'].error='신호 연결 실패';
+assert.deepEqual(poll([north],cycles,null),[],'A completed signal with preserved direction data stays paused after an error');
+assert.deepEqual(poll([north],{},null),['1'],'Incomplete collection keeps retrying despite errors');
+assert.deepEqual(poll([north],cycles,position(440)),['1'],'Near-arrival refresh retries errors');
