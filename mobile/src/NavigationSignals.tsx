@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { crossingDirection, directionNames, uniqueSignalMarkers, type RouteCrossing } from './routeCrossings';
 import { cycleSignal, cycleWait, presentedSignal, type SignalCycle } from './signalCycles';
@@ -7,15 +7,23 @@ import { estimateWait, formatEstimatedWait, shouldFetchSignal } from './walkingG
 import { formatDistance } from './navigation';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 
-export function NavigationSignals({crossings,responses,counts,cycles,along,speed,now}:{
+export function NavigationSignals({crossings,responses,counts,cycles,along,speed,now,subwayCard,chooseDirection}:{
+  subwayCard?:React.ReactNode; chooseDirection?:boolean;
   crossings:RouteCrossing[];responses:Record<string,CrossingResponse>;counts:Record<string,number>;
   cycles:Record<string,SignalCycle>;along:number;speed:number|null;now:number;
 }) {
+  const scroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
+
   const [width,setWidth]=useState(0);
   // Filter passed crossings first so a later visit to the same signal remains visible.
   const upcoming=uniqueSignalMarkers(crossings.filter(c=>c.endAlong+10>=along),responses,counts);
   return <View onLayout={event=>setWidth(event.nativeEvent.layout.width)} style={styles.container}>
-    <ScrollView key={upcoming[0]?.key??'empty'} horizontal showsHorizontalScrollIndicator={false}
+    <ScrollView ref={scroll} key={subwayCard?'station':upcoming[0]?.key??'empty'} horizontal
+      onContentSizeChange={()=>{
+        if(width && chooseDirection){
+          scroll.current?.scrollToEnd({animated:false});
+        }
+      }} showsHorizontalScrollIndicator={false}
       snapToInterval={Math.max(1,width-16)} decelerationRate="fast" disableIntervalMomentum contentContainerStyle={{gap:8}}>
       {upcoming.map((crossing,index)=>{
         const id=crossing.intersection?.id, response=id?responses[id]:undefined;
@@ -43,6 +51,7 @@ export function NavigationSignals({crossings,responses,counts,cycles,along,speed
           <Text style={styles.wait}>{wait===null?(eta===null?'평균 속도 수집 중':'예상 대기 계산 중'):wait===0?'0초 대기 예상':`${formatEstimatedWait(wait)} 대기 예상`}</Text>
         </View>;
       })}
+      {subwayCard && <View style={[styles.card,{width:Math.max(180,width-24)}]}>{subwayCard}</View>}
     </ScrollView>
   </View>;
 }

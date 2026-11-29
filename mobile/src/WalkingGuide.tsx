@@ -11,6 +11,8 @@ import type { Place } from './PlaceSearch';
 import { arrivalState, buildManeuvers, formatDistance, navigationProgress, needsReroute, nextManeuver, remainingMinutes, trackDeviation, type Deviation } from './navigation';
 import { CrossingChoiceGuide } from './CrossingChoiceGuide';
 import type { CrossingChoice } from './crossingChoices';
+import { SubwayCard, useSubwayDirections } from './SubwayCard';
+import { platformSeconds, stationFromPlace, type SubwayDirection } from './subwayTiming';
 import { NavigationSignals } from './NavigationSignals';
 import { SignalCycleDebug } from './SignalCycleDebug';
 import { useSimulatedWalk } from './useSimulatedWalk';
@@ -31,11 +33,12 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
   const samples=testing?simulation.samples:real.samples;
   const error=testing?null:real.error;
   const publishedAt=testing?(samples.at(-1)?.timestamp??0):real.publishedAt;
-  const [now,setNow]=useState(Date.now), [arrived,setArrived]=useState(false);
+  const [now,setNow]=useState(Date.now), [atStation,setAtStation]=useState<number|null>(null);
+  const arrived=atStation!==null;
   const [cursor,setCursor]=useState<{route:WalkingRoute;fix:Fix;progress:ReturnType<typeof navigationProgress>;deviation:Deviation|null}|null>(null);
   const [testContext,setTestContext]=useState({revision:simulation.revision,point:placed?.id});
   if(testContext.revision!==simulation.revision||testContext.point!==placed?.id){
-    setTestContext({revision:simulation.revision,point:placed?.id});setArrived(false);setCursor(null);
+    setTestContext({revision:simulation.revision,point:placed?.id});setAtStation(null);setCursor(null);
   }
   const arrivalSamples=useRef({timestamp:0,count:0});
   const {reroute,loading:rerouting,error:rerouteError}=useNavigationReroute(foreground&&!arrived,destination,strategy,onRoute,preferences);
@@ -65,7 +68,7 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
     if(arrived) return;
     if(arrivalSamples.current.timestamp!==fix.timestamp){
       arrivalSamples.current={timestamp:fix.timestamp,count:arrival==='arrived'?arrivalSamples.current.count+1:0};
-      if(arrivalSamples.current.count>=3) setArrived(true);
+      if(arrivalSamples.current.count>=3) setAtStation(Date.now());
     }
     if(offRoute) void reroute(fix);
   },[fix,valid,arrival,arrived,offRoute,reroute]);
@@ -79,6 +82,12 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
   const paceNotice=usePaceNotice({crossings,responses,counts,along,fix,now,
     debug:testModeEnabled,
     enabled:!hidden&&onPath&&!arrived&&!rerouting&&valid&&!!progress});
+  const station=stationFromPlace(destination.name);
+  const trains=useSubwayDirections(station,foreground&&!hidden);
+  const [trainDirection,setTrainDirection]=useState<SubwayDirection|null>(null);
+  const subwayCard=station && <SubwayCard station={station} result={trains} selection={trainDirection} onSelect={setTrainDirection}
+    now={now} distance={arrived?0:onPath?remaining:null} speed={instantSpeed}
+    inside={atStation===null?platformSeconds:Math.max(0,platformSeconds-(now-atStation)/1000)}/>;
   if(hidden) return null;
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     <View style={styles.banner} accessibilityLiveRegion="polite">
@@ -120,8 +129,8 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
         {eta?.estimated&&!arrived&&<Text style={styles.small}>평균 보행 속도로 예상한 시간이에요.</Text>}
         {onPath&&progress.total>0&&<View style={styles.track}><View style={[styles.fill,{width:`${Math.min(100,progress.along/progress.total*100)}%`}]} /></View>}
         {paceNotice}
-        {onPath&&!arrived&&<NavigationSignals crossings={crossings} responses={responses} counts={counts}
-          cycles={signalCycles} along={progress.along} speed={speed} now={now}/>}
+        {((onPath&&!arrived)||!!station)&&<NavigationSignals subwayCard={subwayCard} chooseDirection={!!station&&!trainDirection} crossings={onPath&&!arrived?crossings:[]} responses={responses} counts={counts}
+          cycles={signalCycles} along={along??0} speed={speed} now={now}/>}
         {onPath&&!arrived&&<CrossingChoiceGuide choices={choices} responses={responses} counts={counts} cycles={signalCycles} along={progress.along} speed={speed} now={now} onRoute={onRoute}/>}
         {!!rerouteError&&<Text style={styles.error}>재탐색 실패 · {rerouteError} 기존 경로를 유지합니다.</Text>}
         <View style={styles.actions}>

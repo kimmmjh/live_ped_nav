@@ -9,6 +9,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
+from server.subway import SubwayService
 from server.places import PlaceService
 from server.routing import RouteService
 
@@ -110,7 +111,7 @@ class SignalService:
         return {'ok': True, 'mock': self.mock, 'api_calls': self.calls}
 
 
-def make_handler(service, places=None, routing=None):
+def make_handler(service, places=None, routing=None, subway=None):
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             try:
@@ -136,6 +137,9 @@ def make_handler(service, places=None, routing=None):
                 code, body = 200, service.stats()
             elif path == '/routes':
                 code, body = routing.get(parse_qs(urlsplit(self.path).query)) if routing else (503, {'error': '경로 검색 설정이 없습니다.'})
+            elif path == '/subway/arrivals':
+                station = parse_qs(urlsplit(self.path).query).get('station', [''])[0]
+                code, body = subway.get(station) if subway else (503, {'error': '지하철 조회를 사용할 수 없습니다.'})
             elif path == '/places/search':
                 query = parse_qs(urlsplit(self.path).query).get('q', [''])[0]
                 code, body = places.search(query) if places else (503, {'error': '장소 검색 설정이 없습니다.'})
@@ -172,7 +176,8 @@ def main():
     service = SignalService(Client(key, None), [row['id'] for row in catalog['locations']],
                             mock=args.mock)
     places = PlaceService(os.getenv('NAVER_SEARCH_CLIENT_ID'), os.getenv('NAVER_SEARCH_CLIENT_SECRET'))
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(service, None if args.mock else places, RouteService()))
+    subway = None if args.mock else SubwayService(os.getenv('SEOUL_SUBWAY_API_KEY'))
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(service, None if args.mock else places, RouteService(), subway))
     print(f'Signal proxy http://{args.host}:{args.port} (mock={args.mock})', flush=True)
     try:
         server.serve_forever()
