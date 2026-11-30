@@ -60,7 +60,7 @@ python3 access_gateway.py --db access.sqlite3 list
 
 등록 후 접속을 회수할 때는 `list`로 확인한 ID를 `revoke`에 전달한다. 배포용 코드가 들어 있는 기존 APK의 자동 신규 등록은 해당 코드의 `close-apk-invite` 명령으로 중단할 수 있다. 다음 배포본부터 초대 링크만 사용하려면 `EXPO_PUBLIC_SIGNAL_ENROLLMENT_CODE`를 비운 상태로 빌드한다.
 
-## 팀원 일반 앱 서버 기능 배포 (2026-12-01 준비, 운영 미적용)
+## 팀원 일반 앱 서버 기능 배포 (2026-12-01 운영 적용)
 
 루트 `server/`는 팀원 `work/navigation-updates` `23f0a4a`의 서버(지하철 도착 `GET /subway/arrivals?station=`, `crossing_edge` 횡단보도 후보와 `edge_point`, `/crossing-options` 5m 조건 제거)에 운영 중인 보행 관측 기능(`walkability*.py`, 관측 연동 `signals.py`·`routing.py`·`crossing_options.py`)을 합친 코드다. 앱이 보내는 경로 선호 인자가 있으면 `/routes` 응답은 팀원 서버와 같다. 인자 없는 요청만 기존 배포처럼 최단 거리 경로를 맨 앞에 둔다.
 
@@ -69,6 +69,8 @@ python3 access_gateway.py --db access.sqlite3 list
 - **게이트웨이**: `access_gateway.py`의 인증 조회 경로에 `/subway/arrivals`를 추가했다. 일반 앱은 기기 등록과 Bearer가 없으므로 공개 `8443`에서는 `401`을 받는다. 일반 앱은 테일넷의 `443`(팀 서버 직접 연결)을 쓰거나 기기 등록을 이식해야 한다.
 
 ### 적용 순서
+
+2026-12-01 08:14 KST에 아래 순서로 운영 VM에 적용했다. 실행 코드 디렉터리는 `app-walkability-OG46VrCj`(서버 `server/*.py`와 `access_gateway.py`를 덮어씀)이다. 정적 DB는 `app/mobile/assets/walk_network_seoul_v2.db`(팀원 DB, SHA-256 `5b18d071…`)로 바꿨다. 적용 전 코드·정적 DB·관측/등록/T-Data DB(SQLite 백업)·systemd 정의는 `~/.local/share/live-ped-nav/.nav-stage.20261201/rollback`에 있다. 원복은 그 파일을 제자리에 복사하고 `subway.py`를 지운 뒤 두 서비스를 재시작한다. `SEOUL_SUBWAY_API_KEY`는 아직 설정하지 않아 `/subway/arrivals`는 `503`이다.
 
 배포 기준 디렉터리 `~/.local/share/live-ped-nav`에서 진행한다. 실제 코드 디렉터리는 서비스 정의와 드롭인에서 확인한다(초기 `app`, 이후 `app-walkability-…` 등 단계 디렉터리).
 

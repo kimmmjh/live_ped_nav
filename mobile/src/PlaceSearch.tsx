@@ -3,10 +3,10 @@ import { InputAccessoryView, Keyboard, KeyboardAvoidingView, Platform, Pressable
 
 import { routeHistoryKey, type RouteHistoryEntry } from "./routeHistory";
 import { currentLocationPlace } from "./currentLocation";
+import { baseUrl, fetchSignalApi } from "./signalApi";
 
 export type Place = { name: string; address: string; latitude: number; longitude: number };
 export type Endpoint = "origin" | "destination";
-const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
 
 export function PlaceSearch({ origin, destination, onSelect, onSwap, onSearchOpen, history, onHistorySelect, onClearHistory }: {
   origin: Place | null; destination: Place | null;
@@ -53,7 +53,7 @@ export function PlaceSearch({ origin, destination, onSelect, onSwap, onSearchOpe
     const timeout = setTimeout(() => controller.abort(), 15000);
     setLoading(true); setMessage(""); Keyboard.dismiss();
     try {
-      const response = await fetch(`${baseUrl}/places/search?q=${encodeURIComponent(text)}`, { signal: controller.signal });
+      const response = await fetchSignalApi(`/places/search?q=${encodeURIComponent(text)}`, { signal: controller.signal });
       const data = await response.json();
       if (current !== generation.current) return;
       if (!response.ok) { setMessage(data.error || "검색에 실패했습니다."); return; }

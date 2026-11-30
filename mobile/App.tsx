@@ -35,6 +35,7 @@ import { WalkingGuide } from "./src/WalkingGuide";
 import { projectProgress, type Fix, type Coord } from "./src/walkingGuidance";
 
 import { completedRoute } from "./src/navigation";
+import { hasBundledInvite, redeemBundledInvite } from "./src/signalApi";
 
 const initialRegion = {
   latitude: 37.57,
@@ -44,6 +45,7 @@ const initialRegion = {
 };
 
 export default function App() {
+  useBundledRegistration();
   return (
     <SQLiteProvider
       databaseName="walk_network_seoul_facilities_v4.db"
@@ -52,6 +54,26 @@ export default function App() {
       <WalkMap />
     </SQLiteProvider>
   );
+}
+
+// Register this installation with the bundled enrollment code on first launch.
+// Server requests also wait for the same registration, so the map stays usable meanwhile.
+function useBundledRegistration() {
+  useEffect(() => {
+    if (!hasBundledInvite) return;
+    let mounted = true;
+    const register = () => {
+      redeemBundledInvite().catch(error => {
+        if (!mounted) return;
+        Alert.alert("서버 접속 등록 실패", error instanceof Error ? error.message : "서버에 연결하지 못했습니다.", [
+          { text: "닫기", style: "cancel" },
+          { text: "다시 시도", onPress: register },
+        ]);
+      });
+    };
+    register();
+    return () => { mounted = false; };
+  }, []);
 }
 
 function WalkMap() {

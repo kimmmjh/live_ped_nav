@@ -37,7 +37,11 @@ assert.equal(trackDeviation(null,{...fix,accuracy:80},100),null,'Inaccurate fixe
 assert.equal(remainingMinutes(120,1).minutes,2);
 assert.equal(remainingMinutes(120,null).estimated,true);
 console.log('Navigation: turns, jitter, progress, traveled geometry, arrival and off-route confirmation passed');
-const apiCode=ts.transpileModule(fs.readFileSync(new URL('../mobile/src/routesApi.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+// Device registration is covered by test_signal_api.mjs; over plain HTTP it is a direct fetch.
+const apiCode=ts.transpileModule(fs.readFileSync(new URL('../mobile/src/routesApi.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
+  .replace("import { baseUrl, fetchSignalApi } from './signalApi';",
+    "const baseUrl=process.env.EXPO_PUBLIC_SIGNAL_API_URL; const fetchSignalApi=(path,options)=>fetch(baseUrl+path,options);");
+assert.ok(!apiCode.includes('./signalApi'),'routesApi signalApi import stub');
 process.env.EXPO_PUBLIC_SIGNAL_API_URL='http://navigation.test';
 const {fetchWalkingRoutes}=await import('data:text/javascript;base64,'+Buffer.from(apiCode).toString('base64'));
 const savedFetch=globalThis.fetch;

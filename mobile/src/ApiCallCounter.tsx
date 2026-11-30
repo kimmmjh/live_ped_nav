@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 
-const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
+import { baseUrl, fetchSignalApi } from "./signalApi";
 type Stats = { api_calls: number; mock: boolean };
 
 export function ApiCallCounter() {
@@ -26,7 +26,7 @@ export function ApiCallCounter() {
       let phase = "서버 응답 대기";
       const timeout = setTimeout(() => request.abort(), 15000);
       try {
-        const response = await fetch(`${baseUrl}/health`, { signal: request.signal });
+        const response = await fetchSignalApi("/health", { signal: request.signal });
         phase = "응답 본문 읽기";
         if (!response.ok) throw new Error(`카운터 서버 오류 (HTTP ${response.status})`);
         const data = await response.json();

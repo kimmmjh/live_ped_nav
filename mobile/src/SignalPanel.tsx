@@ -6,7 +6,7 @@ import { useIntersectionCrossings } from './useIntersectionCrossings';
 import { mapCrossingSignals, type MapCrossingSignal } from './mapCrossingSignals';
 import { directionNames } from './routeCrossings';
 import { crossingDisplay } from './crossingDisplay';
-const baseUrl = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, "");
+import { baseUrl, fetchSignalApi } from './signalApi';
 
 export function SignalPanel({ intersection, onClose, selectedKey, onShowAll, onLayerChange }: {
   intersection: Intersection; onClose: () => void; selectedKey:string|null; onShowAll:()=>void;
@@ -43,7 +43,7 @@ export function SignalPanel({ intersection, onClose, selectedKey, onShowAll, onL
       const started = Date.now();
       let delay = 10000;
       try {
-        const response = await fetch(`${baseUrl}/signals/${encodeURIComponent(intersection.id)}`, {
+        const response = await fetchSignalApi(`/signals/${encodeURIComponent(intersection.id)}`, {
           signal: controller.signal,
         });
         const data = await response.json();
