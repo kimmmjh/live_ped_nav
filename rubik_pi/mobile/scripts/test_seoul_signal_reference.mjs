@@ -63,6 +63,19 @@ for (const [id, direction] of sites) {
   const perpendicular = route.coordinates.map(([lon, lat]) =>
     [center[0] - (lat - center[1]) / 0.79, center[1] + (lon - center[0]) * 0.79]);
   assert.equal(routeCrossings({ ...route, coordinates: perpendicular }, catalog)[0].direction, undefined);
+
+  // A crossing-link candidate may sit up to 10 m beside the link; the route passes its projection.
+  const scale = Math.cos(center[1] * Math.PI / 180);
+  const [[ax, ay], [bx, by]] = route.coordinates;
+  const length = Math.hypot((bx - ax) * scale, by - ay);
+  const shift = ([lon, lat]) => [lon - (by - ay) / length * 8 / 111320 / scale, lat + (bx - ax) * scale / length * 8 / 111320];
+  const beside = { ...route, coordinates: route.coordinates.map(shift), crosswalk_candidates: [{ ...candidate(id, center), distance_m: 8 }] };
+  assert.equal(routeCrossings(beside, catalog)[0], undefined, 'A sidewalk candidate 8 m away is not passed');
+  const edge = { ...beside, crosswalk_candidates: [{ ...beside.crosswalk_candidates[0], edge_point: shift(center) }] };
+  assert.equal(crossingDirection(routeCrossings(edge, catalog)[0]), direction);
+  const across = { ...edge, coordinates: perpendicular.map(([lon, lat]) => [lon + shift(center)[0] - center[0], lat + shift(center)[1] - center[1]]) };
+  assert.equal(routeCrossings(across, catalog)[0]?.direction, undefined,
+    'The physical axis check still applies to crossing-link candidates');
 }
 
 for (const ids of [
@@ -103,6 +116,12 @@ assert.equal(matchCrosswalkMapLinks(mapCrosswalks, [firstLink, { ...firstLink, r
 assert.equal(matchCrosswalkMapLinks(mapCrosswalks, [{ ...firstLink, coordinates: 'broken' }]).size, 0);
 const tooFar = mapSite.axis.map(([longitude, latitude]) => [longitude + 0.00025, latitude]);
 assert.equal(matchCrosswalkMapLinks(mapCrosswalks, [{ ...firstLink, coordinates: JSON.stringify(tooFar) }]).size, 0);
+const besideLink = mapSite.axis.map(([longitude, latitude]) => [longitude + 0.00008, latitude]);
+assert.equal(matchCrosswalkMapLinks(mapCrosswalks, [{ ...firstLink, coordinates: JSON.stringify(besideLink) }]).size, 0,
+  'A sidewalk candidate must pass within 5 m');
+assert.equal(matchCrosswalkMapLinks(mapCrosswalks, [{ ...firstLink, status: 'crossing_edge', coordinates: JSON.stringify(besideLink) }])
+  .get(mapSite.id).roadId, 42, 'A crossing-link candidate may sit up to 10 m beside the facility');
+assert.equal(matchCrosswalkMapLinks(mapCrosswalks, [{ ...firstLink, status: 'crossing_edge', coordinates: JSON.stringify(tooFar) }]).size, 0);
 assert.equal(matchCrosswalkMapLinks(mapCrosswalks, [firstLink]).get(mapSite.id).roadId, 42);
 assert.deepEqual(timedSignal(latest, crossingDirection(west, latest), 2), { status: 'green', remaining: 43 });
 assert.equal(crossingDirection(west, { ...latest, id: '1717' }), undefined);

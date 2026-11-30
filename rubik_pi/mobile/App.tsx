@@ -110,7 +110,7 @@ export default function App() {
 
   return (
     <SQLiteProvider
-      databaseName="walk_network_seoul_v2.db"
+      databaseName="walk_network_seoul_facilities_v4.db"
       assetSource={{ assetId: require("./assets/walk_network_seoul_v2.db") }}
     >
       <WalkMap />

@@ -35,7 +35,9 @@ export function routeCrossings(route: WalkingRoute | undefined, catalog: Interse
   const facilities = new Map<string, RouteCrossing>();
   for (const candidate of route.crosswalk_candidates ?? []) {
     const center: Coord = [candidate.longitude, candidate.latitude];
-    const { gap, along, total } = projectProgress(center, route.coordinates);
+    // A crossing-link candidate may sit beside the link; the route passes its projection.
+    const passage: Coord = candidate.edge_point ?? center;
+    const { gap, along, total } = projectProgress(passage, route.coordinates);
     if (gap > facilityPassToleranceMeters) continue;
 
     const reference = facilityReference(candidate.id);
@@ -46,7 +48,7 @@ export function routeCrossings(route: WalkingRoute | undefined, catalog: Interse
       && fraction >= Math.min(link.from_fraction, link.to_fraction)
       && fraction <= Math.max(link.from_fraction, link.to_fraction));
     const matchesSegment = candidate.has_signal === 1 && reference && onLink
-      && candidate.distance_m <= facilityPassToleranceMeters
+      && (candidate.edge_point !== undefined || candidate.distance_m <= facilityPassToleranceMeters)
       && meters(center, reference.center) <= facilityPassToleranceMeters
       && along >= 3 && total - along >= 3 && axis && crosswalkAxesAgree(tangent, axis);
     const assignment = matchesSegment ? reference.signal : undefined;
