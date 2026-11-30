@@ -91,7 +91,7 @@ export function MapSettings({
           <View style={styles.row}>
             <View style={styles.description}>
               <Text style={styles.label}>도보 안내 테스트 모드</Text>
-              <Text style={styles.note}>경로에서 시설별 신호를 조회하고 안내에서 가상 GPS로 시험해요.</Text>
+              <Text style={styles.note}>경로에서 시설별 신호를 조회하고 안내에서 가상 GPS로 시험해요. 확대한 지도에 원본 횡단보도 점을 표시해요(주황: 보행로 후보 있음, 분홍: 없음).</Text>
             </View>
             <Switch accessibilityLabel="도보 안내 테스트 모드" value={testModeEnabled} onValueChange={onChangeTestMode}
               trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />

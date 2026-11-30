@@ -5,6 +5,7 @@ import { CrossingChoiceGuide } from './CrossingChoiceGuide';
 import { NavigationSignals } from './NavigationSignals';
 import { usePaceNotice } from './PaceNotice';
 import { SignalCycleDebug } from './SignalCycleDebug';
+import { SubwayCard, useSubwayDirections } from './SubwayCard';
 import type { Place } from './PlaceSearch';
 import type { CrossingChoice } from './crossingChoices';
 import {
@@ -17,6 +18,7 @@ import type { SignalCycle } from './signalCycles';
 import type { useForegroundWalk } from './useForegroundWalk';
 import { useNavigationReroute } from './useNavigationReroute';
 import type { CrossingResponse } from './useRouteCrossingSignals';
+import { platformSeconds, stationFromPlace, type SubwayDirection } from './subwayTiming';
 import { useSimulatedWalk } from './useSimulatedWalk';
 import type { WalkingRoute } from './useWalkingRoute';
 import { color, radius, type, ui } from './uiTheme';
@@ -62,7 +64,9 @@ export function WalkingGuide({
   const error = testing ? null : real.error;
   const receivedAt = testing ? samples.at(-1)?.timestamp ?? 0 : real.receivedAt;
   const [now, setNow] = useState(Date.now);
-  const [arrived, setArrived] = useState(false);
+  // Arrival time also starts the platform walk for the subway estimate.
+  const [arrivedAt, setArrivedAt] = useState<number | null>(null);
+  const arrived = arrivedAt !== null;
   const [cursor, setCursor] = useState<{
     route: WalkingRoute; fix: Fix; progress: ReturnType<typeof navigationProgress>; deviation: Deviation | null;
   } | null>(null);
@@ -71,7 +75,7 @@ export function WalkingGuide({
   const [testContext, setTestContext] = useState({ revision: simulation.revision, point: placed?.id });
   if (testContext.revision !== simulation.revision || testContext.point !== placed?.id) {
     setTestContext({ revision: simulation.revision, point: placed?.id });
-    setArrived(false);
+    setArrivedAt(null);
     setCursor(null);
     setSkipped(null);
   }
@@ -105,6 +109,7 @@ export function WalkingGuide({
     ? arrivalState(fix, remaining, progress.gap, [destination.longitude, destination.latitude]) : 'walking';
   const recent = recentWalkSpeed(samples, currentTime);
   const speed = valid ? recent.speed : null;
+  const instantSpeed = valid && fix.speed !== null && Number.isFinite(fix.speed) && fix.speed >= 0 ? fix.speed : null;
 
   useEffect(() => {
     onPosition(valid ? { ...fix, speed } : null, along);
@@ -118,7 +123,7 @@ export function WalkingGuide({
     if (arrivalSamples.current.timestamp !== fix.timestamp) {
       const count = arrival === 'arrived' ? arrivalSamples.current.count + 1 : 0;
       arrivalSamples.current = { timestamp: fix.timestamp, count };
-      if (count >= 3) setArrived(true);
+      if (count >= 3) setArrivedAt(Date.now());
     }
     if (offRoute) void reroute(fix);
   }, [fix, valid, arrival, arrived, offRoute, reroute]);
@@ -155,6 +160,9 @@ export function WalkingGuide({
     enabled: !hidden && along !== null && !arrived && !rerouting
       && recent.duration >= 10 && !!progress && progress.gap <= 10,
   });
+  const station = stationFromPlace(destination.name);
+  const trains = useSubwayDirections(station, foreground && !hidden);
+  const [trainDirection, setTrainDirection] = useState<SubwayDirection | null>(null);
   if (hidden) return null;
 
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
@@ -218,6 +226,9 @@ export function WalkingGuide({
         {along !== null && !arrived && <NavigationSignals crossings={activeCrossings} responses={responses}
           counts={counts} cycles={signalCycles} enabled={testModeEnabled} along={along} speed={speed} now={now}
           onSkip={key => setSkipped(previous => ({ route, keys: [...(previous?.route === route ? previous.keys : []), key] }))} />}
+        {station && <SubwayCard station={station} result={trains} selection={trainDirection} onSelect={setTrainDirection}
+          now={now} distance={arrived ? 0 : remaining} speed={instantSpeed ?? speed}
+          inside={arrivedAt === null ? platformSeconds : Math.max(0, platformSeconds - (now - arrivedAt) / 1000)} />}
         {testing && along !== null && !arrived && <CrossingChoiceGuide choices={choices} responses={responses} counts={counts}
           cycles={signalCycles} along={along} speed={speed} now={now} onRoute={onRoute} />}
         {rerouteError && <Text style={ui.error}>경로를 다시 찾지 못했습니다. 기존 경로로 안내를 계속해요. {rerouteError}</Text>}

@@ -56,7 +56,12 @@ export function useRouteCrossingSignals(crossings: RouteCrossing[], session:stri
         delay = nextPollMs(data, Date.now() - at);
         if (active) setResponses(previous => ({ ...previous, [id]: { data, at } }));
       } catch (error) {
-        if (active) setResponses(previous => ({ ...previous, [id]: { at, error: error instanceof Error ? error.message : '신호 연결 실패' } }));
+        // Retain direction mapping and its original timestamp across failures.
+        // Dropping it makes completed cycles look uncollected and restarts distant polling.
+        if (active) setResponses(previous => ({ ...previous, [id]: {
+          ...previous[id], at: previous[id]?.at ?? at,
+          error: error instanceof Error ? error.message : '신호 연결 실패',
+        } }));
       } finally {
         clearTimeout(timeout);
         due.set(id, Date.now() + delay);

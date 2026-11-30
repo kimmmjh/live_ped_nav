@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, BackHandler, Keyboard, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, BackHandler, Image, Keyboard, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { NaverMapView, NaverMapPolylineOverlay, NaverMapMarkerOverlay, type NaverMapViewRef } from "@mj-studio/react-native-naver-map";
 import { naverRegionToCenter } from "./src/mapRegion";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
@@ -17,6 +17,7 @@ import { useWalkability, useWalkabilityPreference } from "./src/useWalkability";
 import { useCaptureMonitor } from "./src/useCaptureMonitor";
 import { useForegroundWalk } from "./src/useForegroundWalk";
 import { GpsMapIndicator } from "./src/GpsMapIndicator";
+import { TestCrosswalkPoints } from "./src/TestCrosswalkPoints";
 import { hasBundledInvite, inviteCode, redeemBundledInvite, redeemInvite } from "./src/signalApi";
 
 import { currentLocationPlace } from "./src/currentLocation";
@@ -152,6 +153,7 @@ function WalkMap() {
     ? capture.connectionError ? '촬영 상태 확인 중' : capture.status.state === 'stopping' ? '촬영 정리 중'
       : capture.status.test_mode ? '테스트 촬영 중' : '촬영 중' : null;
   const [showMapDetails, setShowMapDetails] = useState(false);
+  const [showSignals, setShowSignals] = useState(false);
   const [showWalkability, setShowWalkability] = useWalkabilityPreference();
   const [selectedWalkabilityId, setSelectedWalkabilityId] = useState<number>();
   const map = useRef<NaverMapViewRef>(null);
@@ -328,7 +330,7 @@ function WalkMap() {
   }, [origin, destination, remember]);
   const intersections = useMemo(() => visibleIntersections(region), [region]);
 
-  const markers = showMapDetails ? intersections.locations : [];
+  const markers = showMapDetails || showSignals ? intersections.locations : [];
 
   useEffect(() => {
     let active = true;
@@ -452,6 +454,7 @@ function WalkMap() {
         logoMargin={{ top: 108, right: 12 }}
         mapPadding={detailIntersection ? { bottom: Math.min(340, Math.round(height * 0.45)) } : undefined}
       >
+        {testModeEnabled && <TestCrosswalkPoints region={region} />}
         {showMapDetails && lines.map(line => (
           <NaverMapPolylineOverlay key={line.id} coords={line.coords} width={2} color="#2563EB" />
         ))}
@@ -623,6 +626,15 @@ function WalkMap() {
           { bottom: pickTarget ? 110 : !guiding && (route || routeLoading || routeError) ? 380 : 24 }, pressed && ui.pressed]}>
         {locating ? <ActivityIndicator color={color.route} /> : <LocateIcon size={26} color={color.route} />}
       </Pressable>}
+      {/* Route results already mark their signals and cover this corner with the crossing list. */}
+      {!selected && !selectedCrossing && !routeOpen && !guiding && !pickTarget && !route && !routeLoading && !routeError && <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={showSignals ? "신호등 마커 숨기기" : "신호등 마커 보기"} accessibilityState={{ selected: showSignals }}
+        onPress={() => setShowSignals(value => !value)}
+        style={({ pressed }) => [ui.card, ui.floating, styles.signalToggle, showSignals && styles.signalToggleActive,
+          { bottom: 24 }, pressed && ui.pressed]}>
+        <Image source={require("./assets/signal-marker.png")} style={styles.signalToggleIcon} resizeMode="contain" />
+      </Pressable>}
       {settingsOpen && <MapSettings capture={capture} openCapture={captureFromMap} showMapDetails={showMapDetails} showWalkability={showWalkability}
         onChangeWalkability={value => {
           setShowWalkability(value);
@@ -651,6 +663,9 @@ const styles = StyleSheet.create({
     height: "100%",
   },
   locateButton: { position: "absolute", right: 16, width: 48, height: 48, borderRadius: radius.card, alignItems: "center", justifyContent: "center" },
+  signalToggle: { position: "absolute", left: 16, width: 48, height: 48, borderRadius: radius.card, alignItems: "center", justifyContent: "center" },
+  signalToggleActive: { borderColor: color.route, borderWidth: 2 },
+  signalToggleIcon: { width: 20, height: 28 },
   topBar: { position: "absolute", top: 60, left: 12, right: 12, flexDirection: "row", gap: 8 },
   settingsButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14, borderRadius: radius.control },
   settingsLabel: { ...type.label, color: color.accent },
