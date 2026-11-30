@@ -10,7 +10,7 @@
 | `live-ped-nav-access.service` | `access_gateway.py`로 `127.0.0.1:8001`에서 앱 인증 및 조회 요청 전달 |
 | Tailscale Funnel `8443` | HTTPS로 게이트웨이에 연결. 앱에서 사용하는 공개 주소 |
 | Tailscale Serve `443` | HTTPS로 팀 서버에 연결. 테일넷 내부 접근용 |
-| `app/.env` | VM의 외부 API 설정. `TDATA_SIGNAL_API_KEY`, `NAVER_SEARCH_CLIENT_ID`, `NAVER_SEARCH_CLIENT_SECRET` |
+| `app/.env` | VM의 외부 API 설정. `TDATA_SIGNAL_API_KEY`, `NAVER_SEARCH_CLIENT_ID`, `NAVER_SEARCH_CLIENT_SECRET`, 지하철 도착 조회용 `SEOUL_SUBWAY_API_KEY`(서울 열린데이터광장 실시간 지하철 인증키, 없으면 `/subway/arrivals`만 `503`) |
 | `access.sqlite3`, `tdata-usage.sqlite3` | 앱 인증 상태와 T Data 호출량을 재시작 후에도 유지 |
 
 VM의 배포 기준 디렉터리는 `~/.local/share/live-ped-nav`다. [게이트웨이](./access_gateway.py)는 이 디렉터리에, [T Data 호출 제한 실행기](./run_budgeted_signals.py)는 팀 서버가 있는 `app` 디렉터리에 둔다. 두 서비스는 user systemd에 등록되어 있고, `linger`를 켜서 로그인 없이 부팅할 때 기동한다.
@@ -31,7 +31,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8001/health
 
 관리 앱의 운영 주소와 배포용 등록 코드는 Git에서 제외되는 `rubik_pi/mobile/.env.local`의 `EXPO_PUBLIC_SIGNAL_API_URL`, `EXPO_PUBLIC_SIGNAL_ENROLLMENT_CODE`에 둔다. 주소나 배포용 코드가 바뀌면 JS 번들을 다시 생성한다. 일반인용 앱의 공개 게이트웨이 이식 범위는 [앱·서버 변경 기록](../NAVIGATION_PORTING.md)에 있다.
 
-같은 관리 앱 APK를 받은 사람은 앱을 열면 외부 서버에 자동 등록된다. 등록 코드가 열려 있는 동안 계정, 수동 키 입력, Tailscale 로그인 없이 설치할 수 있고 등록 횟수와 만료 기간에 제한이 없다. 등록에 앞서 네트워크가 끊기면 앱 재실행 또는 다음 서버 요청에서 다시 시도한다. 앱이 사용하는 공개 조회 범위는 상태·장소 검색·신호·경로·횡단 대안이다. T Data 상류 호출 예산은 해당 서버의 공통 정책을 따른다.
+같은 관리 앱 APK를 받은 사람은 앱을 열면 외부 서버에 자동 등록된다. 등록 코드가 열려 있는 동안 계정, 수동 키 입력, Tailscale 로그인 없이 설치할 수 있고 등록 횟수와 만료 기간에 제한이 없다. 등록에 앞서 네트워크가 끊기면 앱 재실행 또는 다음 서버 요청에서 다시 시도한다. 앱이 사용하는 공개 조회 범위는 상태·장소 검색·신호·경로·횡단 대안·지하철 도착(`/subway/arrivals`)이다. T Data 상류 호출 예산은 해당 서버의 공통 정책을 따른다.
 
 APK를 계속 배포할 때는 해당 코드가 열린 상태인지 확인한다. 코드 재발급이 필요하면 운영 서버에서 `python3 access_gateway.py --db access.sqlite3 issue-apk '배포 이름'`으로 새 코드를 만들고 APK를 다시 빌드한다. 배포용 등록 코드는 APK에 포함되며, 운영 서버 관리 자격 증명과 외부 API 키는 서버에 둔다.
 
@@ -60,6 +60,34 @@ python3 access_gateway.py --db access.sqlite3 list
 
 등록 후 접속을 회수할 때는 `list`로 확인한 ID를 `revoke`에 전달한다. 배포용 코드가 들어 있는 기존 APK의 자동 신규 등록은 해당 코드의 `close-apk-invite` 명령으로 중단할 수 있다. 다음 배포본부터 초대 링크만 사용하려면 `EXPO_PUBLIC_SIGNAL_ENROLLMENT_CODE`를 비운 상태로 빌드한다.
 
+## 팀원 일반 앱 서버 기능 배포 (2026-12-01 준비, 운영 미적용)
+
+루트 `server/`는 팀원 `work/navigation-updates` `23f0a4a`의 서버(지하철 도착 `GET /subway/arrivals?station=`, `crossing_edge` 횡단보도 후보와 `edge_point`, `/crossing-options` 5m 조건 제거)에 운영 중인 보행 관측 기능(`walkability*.py`, 관측 연동 `signals.py`·`routing.py`·`crossing_options.py`)을 합친 코드다. 앱이 보내는 경로 선호 인자가 있으면 `/routes` 응답은 팀원 서버와 같다. 인자 없는 요청만 기존 배포처럼 최단 거리 경로를 맨 앞에 둔다.
+
+- **정적 보행망 DB**: `crossing_edge` 후보를 쓰려면 팀원 브랜치의 `mobile/assets/walk_network_seoul_v2.db`(64,012,288바이트, `crosswalk_road_candidates`에 `status`·`projected_longitude`·`projected_latitude`)가 필요하다. 서버는 시작할 때 이 열과 `roads`의 열을 검사하고, 없으면 기동하지 않는다. `roads`는 기존 DB들과 같다.
+- **관측 DB 연결 기준**: 관측 DB는 예전에는 정적 DB **파일 전체**의 SHA-256에 묶여 있어, 횡단보도 후보만 다른 DB로 바꿔도 서버가 시작되지 않았다. 이제는 `roads`의 링크 ID·노드·횡단 여부·좌표 해시(`roads_sha256`, 스냅샷의 `network_sha256`과 같은 값)로 묶는다. 예전 관측 DB는 **원래 정적 DB 파일과 함께 한 번 열어야** 새 기준이 기록된다. 다른 파일로 바로 열면 거부한다. 기존 `network_sha256` 행은 그대로 두므로 이전 코드와 이전 DB로 원복할 수 있다.
+- **게이트웨이**: `access_gateway.py`의 인증 조회 경로에 `/subway/arrivals`를 추가했다. 일반 앱은 기기 등록과 Bearer가 없으므로 공개 `8443`에서는 `401`을 받는다. 일반 앱은 테일넷의 `443`(팀 서버 직접 연결)을 쓰거나 기기 등록을 이식해야 한다.
+
+### 적용 순서
+
+배포 기준 디렉터리 `~/.local/share/live-ped-nav`에서 진행한다. 실제 코드 디렉터리는 서비스 정의와 드롭인에서 확인한다(초기 `app`, 이후 `app-walkability-…` 등 단계 디렉터리).
+
+```bash
+systemctl --user cat live-ped-nav.service live-ped-nav-access.service | grep -E '^# |ExecStart|WorkingDirectory|EnvironmentFile'
+cd <팀 서버 코드 디렉터리> && sha256sum server/*.py run_budgeted_signals.py && cd .. && sha256sum access_gateway.py
+python3 --version   # 3.11 이상 (hashlib.file_digest)
+```
+
+1. 코드 디렉터리, `access_gateway.py`, 정적 DB, `walkability-events.sqlite3`(서비스 정지 후 또는 `sqlite3 … ".backup …"`)를 백업한다.
+2. 저장소의 `server/*.py`를 코드 디렉터리의 `server/`에, `rubik_pi/server/access_gateway.py`를 배포 기준 디렉터리에 올린다. `run_budgeted_signals.py`는 바뀌지 않았다.
+3. 팀원 DB를 임시 이름으로 올린 뒤, **정적 DB를 바꾸기 전에** 코드 디렉터리에서 다음을 실행한다. 관측 DB를 현재 DB로 검증해 새 기준을 기록하고, 새 DB의 열과 `roads`가 같은지 확인한다.
+   ```bash
+   python3 -m server.walkability <관측 DB> <현재 정적 DB> <새 정적 DB>
+   ```
+4. `roads_sha256 …`이 출력되면 정적 DB 자리에 새 DB를 넣고(기존 파일은 보관), `app/.env`에 `SEOUL_SUBWAY_API_KEY`를 추가한 뒤 두 서비스를 재시작한다.
+5. 확인: 내부 `/health` `200`, 공개 `/health` 무인증 `401`, 관리자 앱으로 경로·통행 상태 조회. 지하철은 앱 토큰으로 `/subway/arrivals?station=…`가 `200`(키 없으면 `503`).
+6. 원복: 백업한 코드·게이트웨이·정적 DB를 되돌리고 두 서비스를 재시작한다. 관측 DB는 그대로 사용할 수 있다.
+
 ## Windows에서 로컬 실행
 
 현장 관측 기능을 별도로 시험하려면 아래 [보드 관측과 링크 통행 상태](#보드-관측과-링크-통행-상태)를 참고한다.
@@ -84,7 +112,7 @@ cd rubik_pi\mobile\android
 
 ## 보드 관측과 링크 통행 상태
 
-- 관측 수신·조회·경로 반영을 켜려면 팀 서버에 `--walkability-db`와 함께 `--walkability-footbridges`(서울시 OA-21210 JSON), `--walkability-underpasses`(OA-21213 JSON)를 지정한다. 두 시설 자료가 모두 있어야 관측 기능을 시작할 수 있다. `--road-db`로 정적 보행망을 지정할 수 있다. 이벤트 DB는 정적 DB의 SHA-256에 연결되며, 정적 DB는 읽기 전용으로 연다.
+- 관측 수신·조회·경로 반영을 켜려면 팀 서버에 `--walkability-db`와 함께 `--walkability-footbridges`(서울시 OA-21210 JSON), `--walkability-underpasses`(OA-21213 JSON)를 지정한다. 두 시설 자료가 모두 있어야 관측 기능을 시작할 수 있다. `--road-db`로 정적 보행망을 지정할 수 있다. 이벤트 DB는 정적 DB `roads`의 해시(`roads_sha256`)에 연결되며(이전 파일 단위 해시에서 전환, [배포 순서](#적용-순서)), 정적 DB는 읽기 전용으로 연다.
 - 팀 서버와 게이트웨이에는 조회용 `RUBIK_WALKABILITY_READ_PROXY_TOKEN`을 같은 값으로 설정한다. 앱은 기존 등록 키를 사용하고, 게이트웨이는 인증 뒤 내부 키를 보낸다. 조회 전용으로 운영할 때는 `RUBIK_FIELD_UPLOAD_TOKEN`을 지정하지 않는다. 보드 업로드를 별도로 시작할 때는 두 서비스와 보드에 조회용과 다른 업로드 키를 설정한다. 업로드 요청은 게이트웨이와 팀 서버에서 각각 이 키를 확인한다.
 - 보드의 `--session-observations`를 켜면 기존 `POST /v1/observations`의 위치 관측에 `sequence`를 1부터 붙인다. 정상 촬영을 명시적으로 종료하면 같은 경로에 `kind: "session_complete"`, `observation_count`, `completed_at_ms`가 있는 별도 JSON을 보낸다. 각 요청은 기존 `id`로 응답한다. 재전송은 같은 내용에 한해 성공으로 처리한다.
 - 서버는 종료 표식과 순번 1부터 종료 수량까지의 모든 관측을 받은 세션만 집계한다. 종료 표식 없는 기존 관측, 테스트 보관함, 강제 종료·오류·위치 시간 초과로 중단된 세션은 링크 상태를 만들지 않는다. 보드 연결 승인 시에는 기존 대기열 DB를 보존하고 같은 디렉터리의 새 파일을 `--database`로 지정한다.

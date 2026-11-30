@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 TOKEN = re.compile(r"[0-9a-f]{64}")
 WALKABILITY_SNAPSHOT = "/v1/walkability/snapshot"
-READ_PATH = re.compile(r"/(?:health|signals/[0-9]+|places/search|routes|v1/walkability(?:/snapshot)?)")
+READ_PATH = re.compile(r"/(?:health|signals/[0-9]+|places/search|routes|subway/arrivals|v1/walkability(?:/snapshot)?)")
 INVITE_SCRIPT = """
 const button = document.querySelector('a');
 const code = location.hash.slice(1);
