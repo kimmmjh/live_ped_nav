@@ -1,11 +1,13 @@
 import { useRoutePreferences } from "./src/useRoutePreferences";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import { NaverMapView, NaverMapPolylineOverlay, NaverMapMarkerOverlay, type NaverMapViewRef } from "@mj-studio/react-native-naver-map";
 import { naverRegionToCenter } from "./src/mapRegion";
-import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 import { emptyWalkLayer, loadWalkLayer } from "./src/walkNetwork";
+import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 import { visibleIntersections, allIntersections, type Intersection } from "./src/intersections";
+import type { MapCrossingSignal } from "./src/mapCrossingSignals";
+import { TestCrosswalkPoints } from "./src/TestCrosswalkPoints";
 import { SignalPanel } from "./src/SignalPanel";
 import { MapSettings } from "./src/MapSettings";
 
@@ -44,7 +46,7 @@ const initialRegion = {
 export default function App() {
   return (
     <SQLiteProvider
-      databaseName="walk_network_seoul_v2.db"
+      databaseName="walk_network_seoul_facilities_v4.db"
       assetSource={{ assetId: require("./assets/walk_network_seoul_v2.db") }}
     >
       <WalkMap />
@@ -53,7 +55,6 @@ export default function App() {
 }
 
 function WalkMap() {
-  const db = useSQLiteContext();
   const [locating, setLocating] = useState(false);
   const locatingRef = useRef(false);
   const [locatedPlace, setLocatedPlace] = useState<Place | null>(null);
@@ -74,16 +75,16 @@ function WalkMap() {
   const [searchVersion, setSearchVersion] = useState(0);
   const {preferences, update: updatePreferences, error: preferencesError} = useRoutePreferences();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [showMapDetails, setShowMapDetails] = useState(false);
+  const [showSignals, setShowSignals] = useState(false);
   const map = useRef<NaverMapViewRef>(null);
   const [origin, setOrigin] = useState<Place | null>(null);
   const [destination, setDestination] = useState<Place | null>(null);
   const { history, remember, clearHistory } = useRouteHistory();
   const [submittedEndpoints, setSubmittedEndpoints] = useState<{ origin: Place; destination: Place } | null>(null);
   const [region, setRegion] = useState(initialRegion);
-  const [layer, setLayer] = useState(emptyWalkLayer);
-  const [loadError, setLoadError] = useState(false);
   const [selected, setSelected] = useState<Intersection | null>(null);
+  const [mapSignalLayer,setMapSignalLayer]=useState<{id:string;lines:MapCrossingSignal[]}|null>(null);
+  const [mapCrossingKey,setMapCrossingKey]=useState<string|null>(null);
   const { routes, notes: routeNotes, requestKey, error: routeError, loading: routeLoading, retry } = useWalkingRoute(submittedEndpoints?.origin ?? null, submittedEndpoints?.destination ?? null, preferences);
   const [routeChoice, setRouteChoice] = useState({ key: "", index: 0 });
   const routeIndex = routeChoice.key === requestKey ? Math.min(routeChoice.index, (routes?.length ?? 1) - 1) : 0;
@@ -157,48 +158,33 @@ function WalkMap() {
   const onNavigationRoute=useCallback((next:WalkingRoute)=>{
     setNavigationRoute({key:guideKey,route:next}); setCrossingSelection(null); setSelected(null);
   },[guideKey]);
-  const intersections = useMemo(() => visibleIntersections(region), [region]);
-
-  const markers = useMemo(() => showMapDetails ? intersections.locations.filter(point =>
-    !crossings.some(crossing => crossing.intersection?.id === point.id)) : [], [showMapDetails, intersections, crossings]);
-
+  const db = useSQLiteContext();
+  const [showWalkways, setShowWalkways] = useState(false);
+  const [walkLayer, setWalkLayer] = useState(emptyWalkLayer);
   useEffect(() => {
     let active = true;
-    loadWalkLayer(db, region).then((result) => {
-      if (!active) return;
-      setLayer(result);
-      setLoadError(false);
-      if (__DEV__) {
-        console.log("[walk-layer]", JSON.stringify({
-          latitude: region.latitude,
-          longitude: region.longitude,
-          latitudeDelta: region.latitudeDelta,
-          longitudeDelta: region.longitudeDelta,
-          status: result.status,
-          renderedLines: result.geojson.features.length,
-          fetchedLines: result.fetchedLines,
-          coordinateBytes: result.coordinateBytes,
-          loadMs: result.loadMs,
-        }));
-      }
-    }).catch((error) => {
-      if (!active) return;
-      setLayer(emptyWalkLayer);
-      setLoadError(true);
-      console.error("[walk-layer]", error);
-    });
-    // A slower query for an earlier viewport must not replace the latest one.
+    setWalkLayer(emptyWalkLayer);
+    if (showWalkways || selected) {
+      const area = !showWalkways && selected ? {
+        latitude: selected.latitude, longitude: selected.longitude,
+        latitudeDelta: 140 / 111320,
+        longitudeDelta: 140 / (111320 * Math.cos(selected.latitude * Math.PI / 180)),
+      } : region;
+      loadWalkLayer(db, area).then(layer => {
+        if (active) setWalkLayer(layer);
+      }).catch(error => console.warn("보행로 조회 실패", error));
+    }
     return () => { active = false; };
-  }, [db, region]);
-
-  const lines = useMemo(() => layer.geojson.features.map(feature => ({
+  }, [db, region, showWalkways, selected]);
+  const walkLines = useMemo(() => walkLayer.geojson.features.map(feature => ({
     id: feature.id,
-    coords: feature.geometry.coordinates.map(([longitude, latitude]) => ({ latitude, longitude })),
-  })), [layer]);
+    coords: feature.geometry.coordinates.map(([longitude, latitude]) => ({ longitude, latitude })),
+  })), [walkLayer]);
 
-  const message = loadError
-    ? "보행로를 불러오지 못했습니다. 지도를 움직여 다시 시도해 주세요."
-    : null;
+  const intersections = useMemo(() => visibleIntersections(region), [region]);
+
+  const markers = useMemo(() => showSignals ? intersections.locations.filter(point =>
+    !crossings.some(crossing => crossing.intersection?.id === point.id)) : [], [showSignals, intersections, crossings]);
 
   return (
     <View style={styles.container}>
@@ -217,9 +203,9 @@ function WalkMap() {
         logoAlign="TopRight"
         logoMargin={{ top: guiding ? 160 : 108, right: 12 }}
       >
-        {showMapDetails && lines.map(line => (
-          <NaverMapPolylineOverlay key={line.id} coords={line.coords} width={2} color="#2563EB" />
-        ))}
+        {testModeEnabled&&<TestCrosswalkPoints region={region}/> }
+        {(showWalkways || selected) && walkLines.map(line => <NaverMapPolylineOverlay key={`walk-${line.id}`}
+          coords={line.coords} width={2} color="#2563eb" />)}
         {markers.map(point => (
           <NaverMapMarkerOverlay key={`intersection-${point.id}`}
             latitude={point.latitude} longitude={point.longitude}
@@ -227,14 +213,29 @@ function WalkMap() {
             image={selected?.id === point.id ? require("./assets/signal-marker-selected.png") : require("./assets/signal-marker.png")}
             anchor={{ x: 0.5, y: 1 }}
             caption={{ text: point.name, minZoom: 16, textSize: 11 }}
-            onTap={() => { setCrossingSelection(null); setSelected(point); }} />
+            onTap={() => { setCrossingSelection(null); setMapCrossingKey(null); setSelected(point);
+              map.current?.animateCameraTo({latitude:point.latitude,longitude:point.longitude,zoom:18}); }} />
         ))}
         {signalMarkers.map((crossing) => <NaverMapMarkerOverlay key={crossing.key}
           latitude={crossing.center[1]} longitude={crossing.center[0]} width={20} height={28} zIndex={200}
           isForceShowIcon={true} isHideCollidedMarkers={false} isHideCollidedSymbols={false}
           image={selectedCrossing?.key === crossing.key ? require("./assets/signal-marker-selected.png") : require("./assets/signal-marker.png")} anchor={{ x: 0.5, y: 1 }}
           caption={{ text: `${crossings.indexOf(crossing) + 1}. 신호등`, textSize: 11 }}
-          onTap={() => { setSelected(null); setCrossingSelection({ routeKey: guideKey, key: crossing.key }); }} />)}
+          onTap={() => {
+            if(crossing.intersection){setCrossingSelection(null);setMapCrossingKey(null);setSelected(crossing.intersection);
+              map.current?.animateCameraTo({latitude:crossing.intersection.latitude,longitude:crossing.intersection.longitude,zoom:18});}
+            else {setSelected(null);setCrossingSelection({ routeKey: guideKey, key: crossing.key });}
+          }} />)}
+        {selected&&mapSignalLayer?.id===selected.id&&mapSignalLayer.lines.map(line=>{
+          const coords=(line.crossing.displayCoordinates??line.crossing.coordinates).map(([longitude,latitude])=>({latitude,longitude}));
+          const select=()=>setMapCrossingKey(line.crossing.key);
+          return <React.Fragment key={`signal-line-${line.crossing.key}`}>
+            <NaverMapPolylineOverlay coords={coords} width={44} color="#00000001" globalZIndex={250000} zIndex={400} onTap={select} />
+            <NaverMapPolylineOverlay coords={coords} width={mapCrossingKey===line.crossing.key?16:12}
+              globalZIndex={250001} zIndex={401}
+              color={line.status==='green'?'#16a34a':line.status==='red'?'#dc2626':'#94a3b8'} onTap={select} />
+          </React.Fragment>;
+        })}
         {routeCoords.length >= 2 && <NaverMapPolylineOverlay coords={routeCoords} width={6} color={slopeLines.length ? "#94a3b8" : "#9333ea"} zIndex={100} />}
         {slopeLines.map((line, index) => <NaverMapPolylineOverlay key={`slope-${index}`}
           coords={line.coords} width={6} color={line.color} zIndex={101} />)}
@@ -310,11 +311,6 @@ function WalkMap() {
             setSelected(null); setCrossingSelection(null); setActiveGuide(null); setPosition(null);
           }
         }} />}
-      {message && (
-        <View style={styles.notice} pointerEvents="none">
-          <Text>{message}</Text>
-        </View>
-      )}
       {guiding && route && submittedEndpoints && <WalkingGuide preferences={preferences} key={`${guideKey}:${testing}`} choices={choiceResult?.choices??[]} collectionCrossings={collectionCrossings} choiceError={choiceResult?.error} signalCycles={signalCycles} testing={testing} testModeEnabled={testModeEnabled} picking={picking} placed={testPoint}
         onPicking={value=>{setPicking(value);if(value){followRef.current=false;setFollowing(false);}}}
         onTesting={value=>{setNavigationRoute(null);setTesting(value && testModeEnabled);setPicking(false);setTestPoint(null);setPosition(null);followRef.current=true;setFollowing(true);}} route={route} destination={submittedEndpoints.destination}
@@ -323,7 +319,7 @@ function WalkMap() {
         onOverview={()=>{followRef.current=false;setFollowing(false);fitRoute();}}
         onFollow={()=>{followRef.current=true;setFollowing(true);if(position?.key===guideKey) map.current?.animateCameraTo({latitude:position.fix.latitude,longitude:position.fix.longitude,zoom:17});}}
         onStop={() => { setEndedCycleSession(guideKey); setActiveGuide(null); setPosition(null); setNavigationRoute(null); }} onPosition={onPosition} />}
-      {selected && <SignalPanel key={selected.id} intersection={selected} onClose={() => setSelected(null)} />}
+      {selected && <SignalPanel key={selected.id} intersection={selected} selectedKey={mapCrossingKey} onShowAll={()=>setMapCrossingKey(null)} onLayerChange={setMapSignalLayer} onClose={() => {setSelected(null);setMapCrossingKey(null);}} />}
       {selectedCrossing && <CrossingSignalPanel crossing={selectedCrossing}
         response={crossingResponses[selectedCrossing.intersection?.id ?? '']} count={crossingCounts[selectedCrossing.intersection?.id ?? '']}
         now={signalNow} onClose={() => setCrossingSelection(null)} />}
@@ -333,15 +329,24 @@ function WalkMap() {
         style={[styles.locateButton, { bottom: !guiding && (route || routeLoading || routeError) ? 398 : 24 }]}>
         {locating ? <ActivityIndicator color="#6d28d9" /> : <Text style={styles.locateIcon}>◎</Text>}
       </Pressable>}
+      {!guiding && !selected && !selectedCrossing && !searchOpen && <Pressable accessibilityRole="button"
+        accessibilityLabel={showSignals ? "신호등 마커 숨기기" : "신호등 마커 보기"}
+        accessibilityState={{ selected: showSignals }}
+        onPress={() => setShowSignals(value => !value)}
+        style={[styles.signalToggle, showSignals && styles.signalToggleActive,
+          { bottom: route || routeLoading || routeError ? 398 : 24 }]}>
+        <Image source={require("./assets/signal-marker.png")} style={{width:20,height:28}} resizeMode="contain" />
+      </Pressable>}
       {settingsOpen && <MapSettings preferences={preferences} onChangePreferences={updatePreferences} preferencesError={preferencesError} testModeEnabled={testModeEnabled} onChangeTestMode={value=>{
         setTestModeEnabled(value);
         if(!value){
           setTesting(false);setPicking(false);setTestPoint(null);
           if(testing){setNavigationRoute(null);setPosition(null);}
         }
-      }} showMapDetails={showMapDetails} onClose={() => setSettingsOpen(false)}
+      }} showMapDetails={showSignals && showWalkways} onClose={() => setSettingsOpen(false)}
         onChangeMapDetails={value => {
-          setShowMapDetails(value);
+          setShowSignals(value);
+          setShowWalkways(value);
           if (!value) setSelected(null);
         }} />}
     </View>
@@ -357,6 +362,8 @@ const styles = StyleSheet.create({
     height: "100%",
   },
   locateButton: { position: "absolute", right: 16, width: 48, height: 48, borderRadius: 24, backgroundColor: "white", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#e2e8f0", elevation: 3 },
+  signalToggle: { position: "absolute", left: 16, width: 48, height: 48, borderRadius: 24, backgroundColor: "white", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#e2e8f0", elevation: 3 },
+  signalToggleActive: { backgroundColor: "#7c3aed", borderColor: "#7c3aed" },
   locateIcon: { fontSize: 30, color: "#6d28d9" },
   closeRoute: { position: "absolute", top: 60, right: 12, width: 44, height: 44, alignItems: "center", justifyContent: "center", backgroundColor: "white", borderRadius: 12 },
   closeRouteText: { fontSize: 28, color: "#334155" },

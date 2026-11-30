@@ -82,6 +82,15 @@ class FacilityImportTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT MAX(rank) FROM crosswalk_road_candidates').fetchone()[0], 3)
             self.assertLessEqual(db.execute('SELECT MAX(distance_m) FROM crosswalk_road_candidates').fetchone()[0], 5)
 
+    def test_offset_facility_requires_interior_and_both_marked_nodes(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute('UPDATE roads SET lnkg_len=49')
+            offset_lat = self.a[1] + 8 / 111320
+            self.assertEqual(road_candidates(db, 126.9405, offset_lat, {1}), [])
+            self.assertEqual(road_candidates(db, self.a[0], offset_lat, {1, 2}), [])
+            match, = road_candidates(db, 126.9405, offset_lat, {1, 2})
+            self.assertEqual((match[1], match[4]), (1, 'crossing_edge'))
+
     def test_failure_leaves_database_untouched(self):
         before=self.db.read_bytes()
         with patch('scripts.import_crosswalk_facilities.road_candidates',side_effect=ValueError('failure')):
