@@ -31,7 +31,7 @@ def invalid_snapshot(snapshot):
             return True
         if remaining is not None and (not math.isfinite(remaining) or remaining < 0):
             return True
-        if raw not in (None, '', 'protected-Movement-Allowed', 'stop-And-Remain'):
+        if raw not in (None, '', 'protected-Movement-Allowed', 'permissive-Movement-Allowed', 'stop-And-Remain'):
             return True
     return False
 

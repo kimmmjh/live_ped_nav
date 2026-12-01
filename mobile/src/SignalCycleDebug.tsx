@@ -18,9 +18,9 @@ export function SignalCycleDebug({crossings,responses,counts,cycles,now}:{
     const key=id&&direction?`${id}:${direction}`:c.key;
     const cycle=id&&direction?cycles[key]:undefined;
     const complete=cycle?.redSeconds!==undefined&&cycle.greenSeconds!==undefined&&cycle.phaseStartedAt!==undefined;
-    const current=crossingLabel(c,response,now,id?counts[id]:undefined);
+    const current=crossingLabel(c,response,now,id?counts[id]:undefined,cycles);
     const latest=response?.data?.signals.find(signal=>signal.direction===direction);
-    return [key,{key,name:c.facilityName||c.intersection?.name||'횡단보도',id,direction,cycle,complete,current,latest,responseAt:response?.at,error:response?.error}] as const;
+    return [key,{key,name:c.facilityName||c.intersection?.name||'횡단보도',id,direction,cycle,complete,current,latest,responseAt:response?.at,error:complete?undefined:response?.error}] as const;
   })).values()];
   const completed=rows.filter(row=>row.complete).length;
   return <>

@@ -63,8 +63,9 @@ export function estimateWait(snapshot: Snapshot, direction: string, elapsed: num
 
 // Keep calculations precise; round only the estimated wait shown to the user.
 export function formatEstimatedWait(seconds: number) {
-  const rounded = Math.max(0, Math.round(seconds / 10) * 10);
-  if (rounded === 0) return '10초 미만';
+  const rounded = Math.max(0, Math.round(seconds / 30) * 30);
+  if (seconds === 0) return '0초';
+  if (rounded === 0) return '30초 미만';
   const minutes = Math.floor(rounded / 60), remainder = rounded % 60;
   return minutes ? `${minutes}분${remainder ? ` ${remainder}초` : ''}` : `${rounded}초`;
 }
@@ -82,5 +83,7 @@ export function recentWalkSpeed(samples: Fix[], now: number): {speed:number|null
     const end=a.speed!+(b.speed!-a.speed!)*(hi-a.timestamp)/gap;
     duration+=(hi-lo)/1000;distance+=(hi-lo)/1000*(start+end)/2;
   }
-  return {speed:duration>=2?distance/duration:null,duration};
+  if (duration > 0) return {speed:distance/duration,duration};
+  const first = [...samples].reverse().find(f => usableFix(f,now) && f.speed !== null && Number.isFinite(f.speed) && f.speed >= 0 && f.speed <= 4);
+  return {speed:first?.speed ?? null,duration};
 }

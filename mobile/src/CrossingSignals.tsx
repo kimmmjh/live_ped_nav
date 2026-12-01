@@ -3,17 +3,20 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { crossingMatch, directionNames, uniqueSignalMarkers, type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { cycleSignal, type SignalCycle } from './signalCycles';
-import { isInvalidSignalData } from './signalTiming';
+import { observedPhase, phaseText, isInvalidSignalData } from './signalTiming';
 
-export function crossingLabel(crossing: RouteCrossing, response: CrossingResponse | undefined, now: number, count?: number) {
+export function crossingLabel(crossing: RouteCrossing, response: CrossingResponse | undefined, now: number, count?: number, cycles?: Record<string,SignalCycle>) {
   if (!crossing.intersection) return '신호 연결 미확인';
+  const direction = crossingMatch(crossing,response?.data,count).direction;
+  const predicted = direction && cycleSignal(cycles?.[`${crossing.intersection.id}:${direction}`],now);
+  if (predicted) return `${directionNames[direction!]??direction} · ${predicted.status==='green'?'녹색':'적색'} ${Math.ceil(predicted.remaining)}초`;
   if (response?.error) return response.error;
   if (!response?.data) return '신호 조회 중…';
   const data = response.data;
-  const match = crossingMatch(crossing, data, count);
-  const direction = match.direction;
   const signal = data.signals.find(s => s.direction === direction);
   if (!signal) return '방위 매칭 미확인';
+  const special=observedPhase(signal,data,Math.max(0,(now-response.at)/1000));
+  if(special)return `${directionNames[direction!]} · ${phaseText(special.status)}${special.remaining===null?'':` ${Math.ceil(special.remaining)}초`}`;
   if (isInvalidSignalData(signal, data)) return 'invalid data';
   const elapsed = Math.max(0, (now - response.at) / 1000);
   const remaining = signal.remaining_seconds === null ? null : signal.remaining_seconds - elapsed;
@@ -38,12 +41,11 @@ export function CrossingSignals({ crossings, responses, counts, cycles, testMode
           const response=id?responses[id]:undefined;
           const direction=crossingMatch(crossing,response?.data,id?counts[id]:undefined).direction;
           const predicted=id&&direction?cycleSignal(cycles[`${id}:${direction}`],now):null;
-          const label=predicted?`${directionNames[direction!]??direction} · ${predicted.status==='green'?'녹색':'적색'} ${Math.ceil(predicted.remaining)}초`
-            :crossingLabel(crossing,response,now,id?counts[id]:undefined);
+          const label=crossingLabel(crossing,response,now,id?counts[id]:undefined,cycles);
           return <Pressable key={crossing.key} style={styles.card} accessibilityRole="button"
             onPress={() => onSelect(crossing)}>
             <Text numberOfLines={1} style={styles.name}>{index + 1}. {crossing.facilityName || crossing.intersection?.name || '횡단보도'}</Text>
-            <Text style={styles.note}>{predicted?'주기 예측':testModeEnabled?'실시간 · 주기 수집 중':'실시간'}</Text>
+            {testModeEnabled&&<Text style={styles.note}>{predicted?'주기 예측':'실시간 · 주기 수집 중'}</Text>}
             <Text style={styles.value}>{label}</Text>
           </Pressable>;
         })}

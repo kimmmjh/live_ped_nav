@@ -23,6 +23,7 @@ export function useRouteSignalCycles(session:string,enabled:boolean,crossings:Ro
         continue;
       }
       const key=`${id}:${direction}`;
+      if(cycles[key]?.redSeconds && cycles[key]?.greenSeconds && cycles[key]?.phaseStartedAt!==undefined) continue;
       const cycle=observeCycle(cycles[key],response.data,direction,response.at);
       if(cycle) next[key]=cycle;
     }

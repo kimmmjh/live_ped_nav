@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { displaySignal, nextPollMs, unknownReason, isInvalidSignalData } from '../mobile/src/signalTiming.ts';
+import { observedPhase, displaySignal, nextPollMs, unknownReason, isInvalidSignalData } from '../mobile/src/signalTiming.ts';
 
 const signal = { direction: 'nt', status: 'green', remaining_seconds: 3 };
 const evidence = { status: 'green', expires: 3000 };
@@ -57,3 +57,10 @@ assert.equal(nextPollMs(huge,0),7000);
 const rejected={...huge,signals:[{direction:'nt',status:'unknown',remaining_seconds:null,invalid_time:true}]};
 assert.equal(isInvalidSignalData(rejected.signals[0],rejected),true);
 assert.equal(nextPollMs(rejected,0),7000);
+
+const oversizedRed={...rejected.signals[0],raw_state:'stop-And-Remain'};
+assert.deepEqual(observedPhase(oversizedRed,rejected,1),{status:'red',remaining:null});
+assert.equal(observedPhase(oversizedRed,rejected,31),null);
+const permissive={...signal,raw_state:'permissive-Movement-Allowed',remaining_seconds:9,status:'permissive'};
+assert.equal(isInvalidSignalData(permissive,snapshot),false);
+assert.deepEqual(observedPhase(permissive,snapshot,2),{status:'permissive',remaining:7});

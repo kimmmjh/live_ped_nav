@@ -1,19 +1,25 @@
-import React, { useRef, useState } from 'react';
+import { EstimatedTime } from './EstimatedTime';
+import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { crossingDirection, directionNames, uniqueSignalMarkers, type RouteCrossing } from './routeCrossings';
 import { cycleSignal, cycleWait, presentedSignal, type SignalCycle } from './signalCycles';
-import { isInvalidSignalData } from './signalTiming';
-import { estimateWait, formatEstimatedWait, shouldFetchSignal } from './walkingGuidance';
+import { observedPhase, phaseText, isInvalidSignalData } from './signalTiming';
+import { estimateWait } from './walkingGuidance';
 import { formatDistance } from './navigation';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 
-export function NavigationSignals({crossings,responses,counts,cycles,along,speed,now,subwayCard,chooseDirection}:{
-  subwayCard?:React.ReactNode; chooseDirection?:boolean;
+export function NavigationSignals({crossings,responses,counts,cycles,along,speed,now,subwayCard,chooseDirection,testModeEnabled}:{
+  testModeEnabled:boolean; subwayCard?:React.ReactNode; chooseDirection?:boolean;
   crossings:RouteCrossing[];responses:Record<string,CrossingResponse>;counts:Record<string,number>;
   cycles:Record<string,SignalCycle>;along:number;speed:number|null;now:number;
 }) {
   const scroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
 
+  const wasChoosing=useRef(chooseDirection);
+  useEffect(()=>{
+    if(wasChoosing.current && !chooseDirection) scroll.current?.scrollTo({x:0,animated:true});
+    wasChoosing.current=chooseDirection;
+  },[chooseDirection]);
   const [width,setWidth]=useState(0);
   // Filter passed crossings first so a later visit to the same signal remains visible.
   const upcoming=uniqueSignalMarkers(crossings.filter(c=>c.endAlong+10>=along),responses,counts);
@@ -31,24 +37,25 @@ export function NavigationSignals({crossings,responses,counts,cycles,along,speed
         const cycle=id&&direction?cycles[`${id}:${direction}`]:undefined;
         const predicted=cycleSignal(cycle,now);
         const distance=Math.max(0,crossing.along-along);
-        const live=!predicted||shouldFetchSignal(distance,speed);
+        const live=!predicted;
         const signal=response?.data?.signals.find(s=>s.direction===direction);
         const elapsed=response?Math.max(0,(now-response.at)/1000):0;
         const remaining=signal?.remaining_seconds==null?null:signal.remaining_seconds-elapsed;
         const usable=!!(response?.data&&!response.error&&response.data.fresh&&signal&&!isInvalidSignalData(signal,response.data)&&
           ['red','green'].includes(signal.status)&&remaining!==null&&remaining>0);
-        const current=presentedSignal(cycle,response?.data,direction,response?.at??now,now,live);
+        const special=!predicted&&!response?.error&&signal&&response?.data?observedPhase(signal,response.data,elapsed):null;
+        const current=special??presentedSignal(cycle,response?.data,direction,response?.at??now,now,live);
         const eta=speed!==null&&speed>=0.3?distance/speed:null;
         const realWait=live&&usable&&response?.data&&direction?estimateWait(response.data,direction,elapsed,distance,speed)?.wait:null;
-        const greenWait=current?.status==='green'&&eta!==null&&eta<current.remaining?0:null;
+        const greenWait=current?.status==='green'&&eta!==null&&current.remaining!==null&&eta<current.remaining?0:null;
         const wait=realWait??greenWait??(eta!==null?cycleWait(cycle,now,eta):null);
         const color=current?.status==='red'?'#b91c1c':current?.status==='green'?'#15803d':'#475569';
         return <View key={crossing.key} style={[styles.card,{width:Math.max(180,width-24)}]}>
           <View style={styles.header}><Text style={styles.small}>{index===0?'다음 신호등':`${index+1}번째 신호등`} · {formatDistance(distance)}</Text>
-            <Text style={styles.badge}>{live?'실시간':'주기 예측'}</Text></View>
+            {testModeEnabled&&<Text style={styles.badge}>{live?'실시간':'주기 예측'}</Text>}</View>
           <Text numberOfLines={1} style={styles.name}>{crossing.facilityName||crossing.intersection?.name||'횡단보도'}{direction?` · ${directionNames[direction]??direction}`:''}</Text>
-          <Text style={[styles.signal,{color}]}>{current?`${current.status==='red'?'적색':'녹색'} · ${Math.ceil(current.remaining)}초 후 전환`:response?.error?'신호 조회 오류':!direction?'방위 매칭 대기':'새 신호 응답 대기'}</Text>
-          <Text style={styles.wait}>{wait===null?(eta===null?'평균 속도 수집 중':'예상 대기 계산 중'):wait===0?'0초 대기 예상':`${formatEstimatedWait(wait)} 대기 예상`}</Text>
+          <Text style={[styles.signal,{color}]}>{current?`${phaseText(current.status)}${current.remaining===null?'':` · ${Math.ceil(current.remaining)}초 후 전환`}`:response?.error?'신호 조회 오류':!direction?'방위 매칭 대기':'새 신호 응답 대기'}</Text>
+          {wait!==null&&<Text style={styles.wait}><EstimatedTime seconds={wait} now={now}/> 대기 예상</Text>}
         </View>;
       })}
       {subwayCard && <View style={[styles.card,{width:Math.max(180,width-24)}]}>{subwayCard}</View>}

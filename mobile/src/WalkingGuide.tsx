@@ -1,3 +1,4 @@
+import { EstimatedTime } from './EstimatedTime';
 import { usePaceNotice } from './PaceNotice';
 import type { RoutePreferences } from './routePreferences';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -8,7 +9,7 @@ import { type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import type { WalkingRoute } from './useWalkingRoute';
 import type { Place } from './PlaceSearch';
-import { arrivalState, buildManeuvers, formatDistance, navigationProgress, needsReroute, nextManeuver, remainingMinutes, trackDeviation, type Deviation } from './navigation';
+import { arrivalState, buildManeuvers, formatDistance, navigationProgress, needsReroute, nextManeuver, remainingTime, trackDeviation, type Deviation } from './navigation';
 import { CrossingChoiceGuide } from './CrossingChoiceGuide';
 import type { CrossingChoice } from './crossingChoices';
 import { SubwayCard, useSubwayDirections } from './SubwayCard';
@@ -58,8 +59,9 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
   const remaining=progress?Math.max(0,progress.total-progress.along):null;
   const arrival=valid&&onPath&&remaining!==null?arrivalState(fix,remaining,progress.gap,[destination.longitude,destination.latitude]):'walking';
   const recent=recentWalkSpeed(samples,Math.max(now,publishedAt));
-  const speed=valid?recent.speed:null;
   const instantSpeed=valid&&fix.speed!==null&&Number.isFinite(fix.speed)&&fix.speed>=0?fix.speed:null;
+  const speed=testing?instantSpeed:valid?recent.speed:null;
+  const forecastSpeed=speed??1.3;
   useEffect(()=>{
     onPosition(valid?{...fix,speed}:null,along);
   },[fix,valid,along,route,onPosition,speed]);
@@ -75,18 +77,17 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
   const turns=useMemo(()=>buildManeuvers(route.coordinates),[route]);
   const turn=onPath?nextManeuver(turns,progress.along):undefined;
   const turnDistance=turn&&progress?Math.max(0,turn.along-progress.along):0;
-  const eta=onPath&&remaining!==null?remainingMinutes(remaining,speed):null;
+  const eta=onPath&&remaining!==null?remainingTime(remaining,speed):null;
   const instruction=arrived?'목적지에 도착했어요':error?'현재 위치를 확인할 수 없어요':!foreground?'안내 일시 정지':!valid?'현재 위치 확인 중':rerouting?'현재 위치에서 경로 재탐색 중':!onPath?'경로에서 벗어났어요':arrival==='nearby'?'목적지 인근에 도착했어요':turn?.label??'경로를 따라 이동하세요';
   const icon=arrived?'✓':!valid||!onPath?'◎':turn?.icon??'↑';
   const subtitle=arrived?destination.name:error??(!foreground?'앱으로 돌아오면 안내를 재개합니다.':!valid?'GPS 신호를 기다리고 있어요.':!onPath?`기존 경로까지 약 ${formatDistance(progress?.gap??0)}`:arrival==='nearby'?`도보 경로 끝 · 목적지까지 직선 약 ${formatDistance(meters([fix.longitude,fix.latitude],[destination.longitude,destination.latitude]))}`:`${formatDistance(turnDistance)} ${turn?.kind==='arrival'?'앞 도보 경로 끝':'앞'}`);
-  const paceNotice=usePaceNotice({crossings,responses,counts,along,fix,now,
-    debug:testModeEnabled,
+  const paceNotice=usePaceNotice({cycles:signalCycles,crossings,responses,counts,along,fix,now,
     enabled:!hidden&&onPath&&!arrived&&!rerouting&&valid&&!!progress});
   const station=stationFromPlace(destination.name);
   const trains=useSubwayDirections(station,foreground&&!hidden);
   const [trainDirection,setTrainDirection]=useState<SubwayDirection|null>(null);
   const subwayCard=station && <SubwayCard station={station} result={trains} selection={trainDirection} onSelect={setTrainDirection}
-    now={now} distance={arrived?0:onPath?remaining:null} speed={instantSpeed}
+    now={now} distance={arrived?0:onPath?remaining:null} speed={instantSpeed} averageSpeed={forecastSpeed}
     inside={atStation===null?platformSeconds:Math.max(0,platformSeconds-(now-atStation)/1000)}/>;
   if(hidden) return null;
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
@@ -122,16 +123,15 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
         {picking&&<Text style={styles.wait}>지도의 빈 곳을 누르면 가상 위치가 이동합니다.</Text>}
         <Text numberOfLines={1} style={styles.destination}>도착 · {destination.name}</Text>
         <View style={styles.stats}>
-          <View><Text style={styles.value}>{arrived?'도착':eta?`${eta.minutes}분`:'—'}</Text><Text style={styles.small}>예상 소요</Text></View>
+          <View><Text style={styles.value}>{arrived?'도착':eta?<EstimatedTime key={simulation.revision} seconds={eta.seconds} now={now}/>: '—'}</Text><Text style={styles.small}>예상 소요</Text></View>
           <View><Text style={styles.value}>{arrived?'0m':onPath&&remaining!==null?formatDistance(remaining):'—'}</Text><Text style={styles.small}>남은 거리</Text></View>
-          <View><Text style={styles.value}>{instantSpeed===null?'—':instantSpeed.toFixed(1)}</Text><Text style={styles.small}>순간속도 · m/s</Text></View>
+          <View><Text style={styles.value}>{instantSpeed===null?'—':instantSpeed.toFixed(1)}</Text><Text style={styles.small}>속도 · m/s</Text></View>
         </View>
-        {eta?.estimated&&!arrived&&<Text style={styles.small}>평균 보행 속도로 예상한 시간이에요.</Text>}
         {onPath&&progress.total>0&&<View style={styles.track}><View style={[styles.fill,{width:`${Math.min(100,progress.along/progress.total*100)}%`}]} /></View>}
         {paceNotice}
-        {((onPath&&!arrived)||!!station)&&<NavigationSignals subwayCard={subwayCard} chooseDirection={!!station&&!trainDirection} crossings={onPath&&!arrived?crossings:[]} responses={responses} counts={counts}
-          cycles={signalCycles} along={along??0} speed={speed} now={now}/>}
-        {onPath&&!arrived&&<CrossingChoiceGuide choices={choices} responses={responses} counts={counts} cycles={signalCycles} along={progress.along} speed={speed} now={now} onRoute={onRoute}/>}
+        {((onPath&&!arrived)||!!station)&&<NavigationSignals testModeEnabled={testModeEnabled} subwayCard={subwayCard} chooseDirection={!!station&&!trainDirection} crossings={onPath&&!arrived?crossings:[]} responses={responses} counts={counts}
+          cycles={signalCycles} along={along??0} speed={forecastSpeed} now={now}/>}
+        {onPath&&!arrived&&<CrossingChoiceGuide choices={choices} responses={responses} counts={counts} cycles={signalCycles} along={progress.along} speed={forecastSpeed} now={now} onRoute={onRoute}/>}
         {!!rerouteError&&<Text style={styles.error}>재탐색 실패 · {rerouteError} 기존 경로를 유지합니다.</Text>}
         <View style={styles.actions}>
           {!arrived&&<Pressable accessibilityRole="button" disabled={!valid||rerouting} onPress={()=>{if(valid) void reroute(fix,true);}}

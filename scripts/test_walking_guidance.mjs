@@ -28,11 +28,11 @@ assert.equal(estimateWait({ ...snapshot, fresh: false }, 'nt', 0, 30, 1), null);
 assert.equal(estimateWait({ ...snapshot, signals: [{ direction: 'nt', status: 'green', remaining_seconds: 10 }] }, 'nt', 0, 30, 1), null);
 console.log('Walking guidance: projection, GPS quality, speed smoothing, query timing and wait prediction passed');
 
-assert.equal(formatEstimatedWait(3), '10초 미만');
-assert.equal(formatEstimatedWait(24), '20초');
+assert.equal(formatEstimatedWait(3), '30초 미만');
+assert.equal(formatEstimatedWait(24), '30초');
 assert.equal(formatEstimatedWait(26), '30초');
 assert.equal(formatEstimatedWait(59), '1분');
-assert.equal(formatEstimatedWait(74), '1분 10초');
+assert.equal(formatEstimatedWait(74), '1분');
 
 assert.equal(shouldFetchSignal(60,1),true);
 assert.equal(shouldFetchSignal(61,1),false);

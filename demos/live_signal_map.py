@@ -20,7 +20,7 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 MAP_URL = 'https://t-data.seoul.go.kr/apig/apiman-gateway/tapi/v2xCrossroadMapInformation/1.0'
 MAX_SIGNAL_SECONDS = 600  # Application sanity limit, not a published T-Data maximum.
-STATES = {'protected-Movement-Allowed': 'green', 'stop-And-Remain': 'red'}
+STATES = {'protected-Movement-Allowed': 'green', 'stop-And-Remain': 'red', 'permissive-Movement-Allowed': 'permissive'}
 
 
 class DataError(Exception):

@@ -1,3 +1,4 @@
+import type { SignalCycle } from './signalCycles';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { type RouteCrossing } from './routeCrossings';
@@ -5,10 +6,10 @@ import { crossingDisplay } from './crossingDisplay';
 import { crossingLabel } from './CrossingSignals';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 
-export function CrossingSignalPanel({ crossing, response, count, now, onClose }: {
-  crossing: RouteCrossing; response?: CrossingResponse; count?: number; now: number; onClose: () => void;
+export function CrossingSignalPanel({ crossing, response, count, cycles, now, onClose }: {
+  cycles:Record<string,SignalCycle>; crossing: RouteCrossing; response?: CrossingResponse; count?: number; now: number; onClose: () => void;
 }) {
-  const label = crossingLabel(crossing, response, now, count).replace(/^(모의 · )?(북동|북서|남동|남서|북|남|동|서) · /,'$1');
+  const label = crossingLabel(crossing, response, now, count, cycles).replace(/^(모의 · )?(북동|북서|남동|남서|북|남|동|서) · /,'$1');
   const direction=crossingDisplay(crossing);
   return <View style={styles.panel}>
     <View style={styles.header}>

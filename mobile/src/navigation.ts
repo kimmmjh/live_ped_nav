@@ -79,8 +79,8 @@ export function trackDeviation(previous: Deviation | null, fix: Fix | null, gap:
   return {...previous,lastTimestamp:fix.timestamp,samples:previous.samples+1};
 }
 export const needsReroute = (deviation: Deviation | null) => !!deviation && deviation.samples>=5 && deviation.lastTimestamp-deviation.since>=8000;
-export function remainingMinutes(remaining: number, speed: number | null) {
+export function remainingTime(remaining: number, speed: number | null) {
   const estimated = speed===null || speed<0.3;
-  return {minutes:Math.max(1,Math.ceil(remaining/(estimated?1.2:speed)/60)),estimated};
+  return {seconds:remaining/(estimated?1.3:speed),estimated};
 }
 export const formatDistance = (meters: number) => meters>=1000 ? `${(meters/1000).toFixed(1)}km` : `${Math.max(0,Math.round(meters/5)*5)}m`;

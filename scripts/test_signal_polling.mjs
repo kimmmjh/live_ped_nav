@@ -18,7 +18,7 @@ const poll=(cs,cy,p)=>routePollingIds(cs,responses,{},cy,p,10000);
 assert.deepEqual(poll([north],{},null),['1']);
 assert.deepEqual(poll([north],cycles,null),[],'Completed signals pause before guidance');
 assert.deepEqual(poll([north],cycles,position(0)),[],'Far completed signal stays paused');
-assert.deepEqual(poll([north],cycles,position(440)),['1'],'Within one minute resumes');
+assert.deepEqual(poll([north],cycles,position(440)),[],'Within one minute stays paused');
 assert.deepEqual(poll([north],cycles,position(390)),[],'Beyond one minute stays paused');
 assert.deepEqual(poll([north],cycles,position(540)),[],'Passed crossing stops');
 assert.deepEqual(poll([north,east],{'1:et':complete},null),['1'],'Other required direction still needs collection');
@@ -29,8 +29,14 @@ console.log('Signal polling: collection, completion, proximity, passed crossings
 
 responses['1'].data.signals[0].remaining_seconds=3500;
 assert.deepEqual(poll([north],cycles,null),[],'A far completed cycle does not restart because an old countdown was invalid');
-assert.deepEqual(poll([north],cycles,position(440)),['1'],'Nearby signals can still refresh an invalid countdown');
+assert.deepEqual(poll([north],cycles,position(440)),[],'Nearby completed cycles ignore invalid countdowns');
 responses['1'].error='신호 연결 실패';
 assert.deepEqual(poll([north],cycles,null),[],'A completed signal with preserved direction data stays paused after an error');
 assert.deepEqual(poll([north],{},null),['1'],'Incomplete collection keeps retrying despite errors');
-assert.deepEqual(poll([north],cycles,position(440)),['1'],'Near-arrival refresh retries errors');
+assert.deepEqual(poll([north],cycles,position(440)),[],'Completed cycles ignore previous errors on approach');
+
+const previewPoll=()=>routePollingIds([north],responses,{},{},null,10000,true);
+assert.deepEqual(previewPoll(),['1'],'An ended route still retries its displayed invalid direction');
+assert.deepEqual(routePollingIds([north],responses,{},cycles,null,10000,true),[],'A completed timer needs no retry');
+responses['1'].data.signals[0].remaining_seconds=20;
+assert.deepEqual(previewPoll(),[],'A recovered preview returns to idle');

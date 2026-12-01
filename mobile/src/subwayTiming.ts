@@ -1,4 +1,4 @@
-export type SubwayDirection = {id: string; label: string; arrivals: number[]};
+export type SubwayDirection = {id: string; label: string; arrivals: number[]; estimated_arrival?:number; message?:string};
 
 export function stationFromPlace(title: string) {
   // Search titles include the line or exit, e.g. "강남구청역 7호선".

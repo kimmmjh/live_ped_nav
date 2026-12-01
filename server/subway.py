@@ -37,12 +37,32 @@ def directions(rows, station, now):
         identity = f'{line}/{updown}/{heading}'
         group = groups.setdefault(identity, {'id': identity, 'label': f'{LINES.get(line, line)} · {heading}',
                                              'arrivals': set()})
+        code = str(row.get('arvlCd'))
+        if code == '2':
+            continue
+        message = str(row.get('arvlMsg2') or '').strip()
         try:
             seconds = int(row['barvlDt'])
         except (ValueError, KeyError, TypeError):
-            continue
-        if seconds > 0 and stamp + seconds > now and str(row.get('arvlCd')) not in ('1', '2'):
+            seconds = 0
+        # Some rows carry their estimate only in the passenger-facing message.
+        if seconds <= 0:
+            match = re.match(r'^(?:(\d+)분\s*)?(?:(\d+)초\s*)?후', message)
+            if match:
+                seconds = int(match[1] or 0) * 60 + int(match[2] or 0)
+        if code != '1' and seconds > 0 and stamp + seconds > now:
             group['arrivals'].add(stamp + seconds)
+        elif message and (seconds <= 0 or code in ('0', '1')):
+            stops = re.match(r'^\[(\d+)\]번째 전역', message)
+            if stops and int(stops[1]) > 0:
+                count = int(stops[1])
+                estimated = stamp + count * 120
+                if estimated > now and estimated < group.get('estimated_arrival', float('inf')):
+                    group.update(estimated_arrival=estimated, message=f'{count}개 역 전' + (f' · {row["arvlMsg3"]}' if row.get('arvlMsg3') else ''))
+                continue
+            if now - stamp > 60:
+                continue
+            group.setdefault('message', message)
     return [{**group, 'arrivals': sorted(group['arrivals'])} for group in groups.values()]
 
 

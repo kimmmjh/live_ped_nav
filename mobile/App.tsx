@@ -113,16 +113,16 @@ function WalkMap() {
   const rawCrossings = useMemo(() => routeCrossings(route, allIntersections).filter(c => c.hasSignal === true), [route]);
   const choiceResult=useCrossingChoices(route);
   const collectionCrossings=useMemo(()=>[...rawCrossings,...(choiceResult?.choices??[]).flatMap(choice=>choiceCrossings(choice,allIntersections).flat().map(c=>({...c,along:choice.start_m+c.along,endAlong:choice.end_m})))],[rawCrossings,choiceResult]);
-  const {responses:crossingResponses,updatePollingIds}=useRouteCrossingSignals(collectionCrossings,guideKey,endedCycleSession!==guideKey);
+  const {responses:crossingResponses,updatePollingIds}=useRouteCrossingSignals(collectionCrossings,guideKey);
   const crossingCounts = useCrossingCounts(collectionCrossings);
-  const signalCycles=useRouteSignalCycles(guideKey,endedCycleSession!==guideKey,collectionCrossings,crossingResponses,crossingCounts);
+  const signalCycles=useRouteSignalCycles(guideKey,true,collectionCrossings,crossingResponses,crossingCounts);
   useEffect(()=>{
-    const update=()=>updatePollingIds(routePollingIds(collectionCrossings,crossingResponses,crossingCounts,signalCycles,
-      guiding&&position?.key===guideKey?position:null,Date.now()));
+    const update=()=>updatePollingIds(routePollingIds(endedCycleSession===guideKey?rawCrossings:collectionCrossings,crossingResponses,crossingCounts,signalCycles,
+      guiding&&position?.key===guideKey?position:null,Date.now(),endedCycleSession===guideKey));
     update();
     const timer=setInterval(update,1000);
     return ()=>clearInterval(timer);
-  },[collectionCrossings,crossingResponses,crossingCounts,signalCycles,guiding,position,guideKey,updatePollingIds]);
+  },[collectionCrossings,rawCrossings,endedCycleSession,crossingResponses,crossingCounts,signalCycles,guiding,position,guideKey,updatePollingIds]);
   const crossings = useMemo(() => groupSignalCrossings(rawCrossings, crossingResponses, crossingCounts),
     [rawCrossings, crossingResponses, crossingCounts]);
   const signalMarkers = useMemo(() => uniqueSignalMarkers(crossings, crossingResponses, crossingCounts),
@@ -319,8 +319,8 @@ function WalkMap() {
         onOverview={()=>{followRef.current=false;setFollowing(false);fitRoute();}}
         onFollow={()=>{followRef.current=true;setFollowing(true);if(position?.key===guideKey) map.current?.animateCameraTo({latitude:position.fix.latitude,longitude:position.fix.longitude,zoom:17});}}
         onStop={() => { setEndedCycleSession(guideKey); setActiveGuide(null); setPosition(null); setNavigationRoute(null); }} onPosition={onPosition} />}
-      {selected && <SignalPanel key={selected.id} intersection={selected} selectedKey={mapCrossingKey} onShowAll={()=>setMapCrossingKey(null)} onLayerChange={setMapSignalLayer} onClose={() => {setSelected(null);setMapCrossingKey(null);}} />}
-      {selectedCrossing && <CrossingSignalPanel crossing={selectedCrossing}
+      {selected && <SignalPanel cycles={signalCycles} cached={crossingResponses[selected.id]} key={selected.id} intersection={selected} selectedKey={mapCrossingKey} onShowAll={()=>setMapCrossingKey(null)} onLayerChange={setMapSignalLayer} onClose={() => {setSelected(null);setMapCrossingKey(null);}} />}
+      {selectedCrossing && <CrossingSignalPanel cycles={signalCycles} crossing={selectedCrossing}
         response={crossingResponses[selectedCrossing.intersection?.id ?? '']} count={crossingCounts[selectedCrossing.intersection?.id ?? '']}
         now={signalNow} onClose={() => setCrossingSelection(null)} />}
       {!guiding && !selected && !selectedCrossing && !searchOpen && <Pressable accessibilityRole="button" accessibilityLabel="내 현위치로 지도 이동"
