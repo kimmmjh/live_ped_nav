@@ -1,5 +1,9 @@
 .env
 
+# Python bytecode
+__pycache__/
+*.pyc
+
 # macOS
 .DS_Store
 **/.DS_Store
