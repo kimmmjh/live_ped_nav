@@ -6,7 +6,7 @@ from .routing import cumulative, distance, RouteError
 from .route_costs import RouteObjective, ObjectiveUnavailable
 
 
-def crossing_options(graph, payload):
+def crossing_options(graph, payload, blocked=frozenset()):
     if not isinstance(payload,dict): raise ValueError('경로 객체가 필요합니다.')
     links=payload.get('links')
     if not isinstance(links,list) or not 1<=len(links)<=10000:
@@ -16,6 +16,8 @@ def crossing_options(graph, payload):
         identity=link['id']; a=float(link['from_fraction']); b=float(link['to_fraction'])
         if identity not in graph.edges or not all(math.isfinite(v) and 0<=v<=1 for v in (a,b)):
             raise ValueError('유효하지 않은 경로 링크입니다.')
+        if identity in blocked and a != b:
+            return []
         if a!=b: steps.append((identity,a,b))
     if not steps: return []
     start={'coordinates':graph.segment(*steps[0])[0],'distance_m':0}
@@ -44,7 +46,7 @@ def crossing_options(graph, payload):
             original=graph.materialize(section,{'coordinates':source,'distance_m':0},{'coordinates':target,'distance_m':0})
             alternate=graph.route(source,target,penalties={f['road_id']:1000 for f in facilities},
                 objective=RouteObjective(graph,'distance',deadline=min(deadline,time.monotonic()+0.5)),
-                upper_bound=min(400,original['distance_m']*3+50))
+                upper_bound=min(400,original['distance_m']*3+50), blocked=blocked)
             if any(alternate[k]['distance_m']>2 for k in ('snapped_origin','snapped_destination')): continue
             if distance(source,alternate['coordinates'][0])>2 or distance(target,alternate['coordinates'][-1])>2: continue
             other=[f for f in alternate['crosswalk_candidates'] if f['has_signal']==1]

@@ -1,6 +1,8 @@
 # Generated native projects (Continuous Native Generation)
 /android/
 /ios/
+/modules/board-ssh/android/generated/
+/modules/board-ssh/ios/generated/
 
 # Dependencies and Expo caches
 node_modules/

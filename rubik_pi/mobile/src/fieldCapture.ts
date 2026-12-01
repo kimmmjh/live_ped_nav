@@ -21,6 +21,8 @@ export type BoardStatus = {
   phone_model?: PhoneModelStatus;
   test_records_supported?: boolean;
   test_sessions_supported?: boolean;
+  capture_sessions_supported?: boolean;
+  capture_archive_error?: boolean;
   // Boards that keep the camera open for a live preview while no session runs.
   standby_preview_supported?: boolean;
   // Camera exposure modes the board accepts at session start, and the running session's mode.
@@ -34,11 +36,13 @@ export type BoardStatus = {
   last: { captured_at_ms: number; location_matched: boolean; verdict: 'passable' | 'blocked' | 'hold' | null } | null;
   upload: { configured: boolean; pending: number; failed: number; last_success_ms: number | null; error: string | null };
 };
+export type CaptureKind = 'normal' | 'test';
 export type FieldTestRecord = {
   id: string;
   board_id: string;
   session_id: string;
   captured_at_ms: number;
+  capture_kind?: CaptureKind;
   processing_ms?: number;
   location: {
     timestamp_ms: number; latitude: number; longitude: number; accuracy_m: number;
@@ -74,6 +78,7 @@ export type FieldTestSession = {
   photo_count: number;
   located_count: number;
   last_sequence: number;
+  capture_kind?: CaptureKind;
 };
 export type FieldTestSessionPage = { sessions: FieldTestSession[]; next_before: number | null };
 type FieldTestSessionRecordPage = { records: FieldTestRecord[]; next_after: number | null };
@@ -173,9 +178,13 @@ export function preparePhoneModel(connection: BoardConnection, bundle: string) {
   return request<{ accepted: boolean }>(connection, `phone-model/${encodeURIComponent(bundle)}/prepare`, {});
 }
 
-export async function getFieldTestSessions(connection: BoardConnection, before: number | null) {
+const archivePrefix = (kind: CaptureKind) => kind === 'normal' ? 'capture' : 'test';
+
+export async function getFieldTestSessions(connection: BoardConnection, before: number | null, kind: CaptureKind) {
   try {
-    return await request<FieldTestSessionPage>(connection, before === null ? 'test-sessions' : `test-sessions?before=${before}`);
+    const path = `${archivePrefix(kind)}-sessions${before === null ? '' : `?before=${before}`}`;
+    const page = await request<FieldTestSessionPage>(connection, path);
+    return { ...page, sessions: page.sessions.map(session => ({ ...session, capture_kind: kind })) };
   } catch (error) {
     if (error instanceof BoardError && error.status === 404) {
       throw new Error('촬영 세션을 보려면 보드 서비스를 업데이트해 주세요.');
@@ -192,15 +201,16 @@ export async function getFieldTestSessionRecords(connection: BoardConnection, se
     const query = `through=${session.last_sequence}${after === null ? '' : `&after=${after}`}`;
     // A page holds up to 128 records (about 70KB); allow slow mobile and Tailscale links like photo requests.
     const page: FieldTestSessionRecordPage = await request(
-      connection, `test-sessions/${encodeURIComponent(session.session_id)}/records?${query}`, undefined, 15000);
+      connection, `${archivePrefix(session.capture_kind ?? 'test')}-sessions/${encodeURIComponent(session.session_id)}/records?${query}`,
+      undefined, 15000);
     records.push(...page.records);
     after = page.next_after;
   } while (after !== null);
   return records;
 }
 
-export function getFieldTestPhoto(connection: BoardConnection, id: string) {
-  return request<FieldTestPhoto>(connection, `test-records/${encodeURIComponent(id)}`, undefined, 15000);
+export function getFieldTestPhoto(connection: BoardConnection, id: string, kind: CaptureKind = 'test') {
+  return request<FieldTestPhoto>(connection, `${archivePrefix(kind)}-records/${encodeURIComponent(id)}`, undefined, 15000);
 }
 
 export function saveBoardConnection(connection: BoardConnection) {

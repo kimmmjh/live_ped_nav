@@ -16,6 +16,22 @@ DEFAULT_DB = Path(__file__).resolve().parents[1] / 'mobile/assets/walk_network_s
 # Local metric approximation for Seoul, used only for projecting onto a polyline.
 X_SCALE, Y_SCALE = 111320 * math.cos(math.radians(37.57)), 111320
 MAX_SNAP_METERS = 200
+ROAD_COLUMNS = {'id', 'bgng_lnkg_id', 'end_lnkg_id', 'lnkg_len', 'crswk', 'west', 'east', 'south', 'north', 'coordinates'}
+CANDIDATE_COLUMNS = {'facility_id', 'road_id', 'rank', 'distance_m', 'fraction',
+                     'projected_longitude', 'projected_latitude', 'status'}
+
+
+def check_road_database(path):
+    """Reject a static network older than the queries below before serving requests."""
+    with closing(sqlite3.connect(Path(path).resolve(strict=True).as_uri() + '?mode=ro', uri=True)) as db:
+        def columns(table):
+            return {row[1] for row in db.execute(f'PRAGMA table_info({table})')}
+        missing = ROAD_COLUMNS - columns('roads')
+        candidates = columns('crosswalk_road_candidates')
+        if candidates:
+            missing |= CANDIDATE_COLUMNS - candidates
+    if missing:
+        raise ValueError('walking network database lacks ' + ', '.join(sorted(missing)))
 
 
 def distance(a, b):
@@ -120,7 +136,7 @@ class WalkingGraph:
             raise RouteError('선택한 장소 근처에 보행로가 없습니다. 다른 위치를 선택해 주세요.')
         return best
 
-    def route(self, origin, destination, penalties=None, objective=None, upper_bound=math.inf):
+    def route(self, origin, destination, penalties=None, objective=None, upper_bound=math.inf, blocked=frozenset()):
         penalties = penalties or {}
         start, end = self.snap(origin), self.snap(destination)
         extra = defaultdict(list)
@@ -152,6 +168,7 @@ class WalkingGraph:
                 break
             for neighbor, weight, identity, a, b in (*self.adjacency.get(node, ()), *extra.get(node, ())):
                 if neighbor == -1: continue
+                if identity in blocked and abs(a - b) > 1e-12: continue
                 base = cost + objective.distance_cost(weight) * penalties.get(identity, 1.0)
                 if base > upper_bound + 1e-7: continue
                 total = base + objective.extra_cost(incoming, identity, a, b)
@@ -239,9 +256,9 @@ class WalkingGraph:
             along += abs(b - a) * full_length
         return sorted(candidates.values(), key=lambda item: item['along_m'])
 
-    def alternatives(self, origin, destination, count=4, terrain=None, preferences=None):
+    def alternatives(self, origin, destination, count=4, terrain=None, preferences=None, blocked=frozenset()):
         self.alternative_notes = []
-        first = self.route(origin, destination)
+        first = self.route(origin, destination, blocked=blocked)
         first['strategies'] = ['distance']
         first['strategy_labels'] = [LABELS['distance']]
         routes = [first]
@@ -255,7 +272,7 @@ class WalkingGraph:
             objective = RouteObjective(self, strategy, terrain, min(search_deadline, time.monotonic()+(8 if strategy in ('gentle','recommended') else 4)), preferences=preferences)
             try:
                 bound = objective.score(first)
-                candidate = self.route(origin, destination, objective=objective, upper_bound=bound)
+                candidate = self.route(origin, destination, objective=objective, upper_bound=bound, blocked=blocked)
                 recommendation_score = objective.score(candidate)/BASE_WALK_SPEED if strategy == 'recommended' else None
             except (ObjectiveUnavailable, RouteError) as error:
                 self.alternative_notes.append(f'{LABELS[strategy]}: {error}')
@@ -272,10 +289,11 @@ class WalkingGraph:
 
 
 class RouteService:
-    def __init__(self, path=DEFAULT_DB):
+    def __init__(self, path=DEFAULT_DB, walkability=None):
         from .elevation import TerrainTiles
         self.terrain = TerrainTiles()
         self.path, self.graph = path, None
+        self.walkability = walkability
         self.lock = threading.Lock()
 
     def crossing_options(self, payload):
@@ -284,7 +302,9 @@ class RouteService:
         try:
             if self.graph is None: self.graph = WalkingGraph(self.path)
             from .crossing_options import crossing_options
-            choices=crossing_options(self.graph,payload)
+            states = self.walkability.snapshot() if self.walkability is not None else {}
+            blocked = {road_id for road_id, state in states.items() if state['status'] == 'blocked'}
+            choices=crossing_options(self.graph,payload,blocked=blocked)
             from .elevation import attach_profiles
             attach_profiles([choice['alternative'] for choice in choices],self.terrain)
             return 200, {'choices': choices}
@@ -296,8 +316,10 @@ class RouteService:
             self.lock.release()
 
     def get(self, params):
+        preference_keys = ('slope', 'crossings', 'turns')
+        has_preferences = any('prefer_' + key in params for key in preference_keys)
         try:
-            preferences = {key: params.get('prefer_' + key, ['normal'])[0] for key in ('slope', 'crossings', 'turns')}
+            preferences = {key: params.get('prefer_' + key, ['normal'])[0] for key in preference_keys}
             if any(value not in ('low', 'normal', 'high') for value in preferences.values()):
                 raise ValueError('Invalid route preferences')
             values = [float(params[key][0]) for key in ('origin_lon', 'origin_lat', 'destination_lon', 'destination_lat')]
@@ -310,9 +332,18 @@ class RouteService:
         try:
             if self.graph is None:
                 self.graph = WalkingGraph(self.path)
-            routes = self.graph.alternatives(values[:2], values[2:], terrain=self.terrain, preferences=preferences)
+            states = self.walkability.snapshot() if self.walkability is not None else {}
+            blocked = {road_id for road_id, state in states.items() if state['status'] == 'blocked'}
+            routes = self.graph.alternatives(values[:2], values[2:], terrain=self.terrain, preferences=preferences, blocked=blocked)
+            if not has_preferences:
+                # Older clients label the first returned route as the shortest distance.
+                routes = sorted(routes, key=lambda candidate: 'distance' not in candidate.get('strategies', ()))
             from .elevation import attach_profiles
             attach_profiles(routes, self.terrain)
+            if self.walkability is not None:
+                for route in routes:
+                    ids = dict.fromkeys(link['id'] for link in route['links'])
+                    route['walkability'] = [states[road_id] for road_id in ids if road_id in states]
             return 200, {**routes[0], 'routes': routes, 'route_notes': self.graph.alternative_notes}
         except RouteError as error:
             return 404, {'error': str(error)}

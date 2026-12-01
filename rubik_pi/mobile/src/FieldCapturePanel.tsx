@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import {
-  boardConnection, getBoardStatus, loadBoardConnection, reconcileCaptureSession, saveBoardConnection,
+  boardConnection, getBoardStatus, saveBoardConnection,
   startFieldCapture, stopFieldCapture, type BoardConnection, type BoardStatus,
 } from './fieldCapture';
 import { modelBytes, modelDateText, modelErrors, phoneModelBundle, transferPhoneModel } from './phoneModel';
 import { ActionButton } from './ActionButton';
 import { BoardInstaller } from './BoardInstaller';
 import { CapturePreview } from './CapturePreview';
+import type { CaptureMonitor } from './useCaptureMonitor';
 import { color, radius, type, ui } from './uiTheme';
 
 const statusLabels = { idle: '촬영 대기 중', starting: '카메라 시작 중', running: '촬영 중', stopping: '촬영 정리 중', error: '촬영 중단' };
@@ -26,17 +27,17 @@ function locationStatus(status: BoardStatus) {
   return `${seconds}초 전 · ${accuracy}`;
 }
 
-export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connection: BoardConnection | null) => void }) {
-  const [connection, setConnection] = useState<BoardConnection | null>(null);
+export function FieldCapturePanel({ capture, onOpenRecords }: {
+  capture: CaptureMonitor; onOpenRecords: (connection: BoardConnection | null) => void;
+}) {
+  const { connection, loading, readError, status, connectionError, reportStatus, selectBoard } = capture;
   const [address, setAddress] = useState('');
   const [token, setToken] = useState('');
-  const [editing, setEditing] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [editingConnection, setEditing] = useState(false);
+  const editing = editingConnection || (!loading && !connection);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
-  const [status, setStatus] = useState<BoardStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [connectionFailure, setConnectionFailure] = useState<string | null>(null);
   const [testMode, setTestMode] = useState(false);
   const [vehicleMode, setVehicleMode] = useState(false);
   const [modelProgress, setModelProgress] = useState<number | null>(null);
@@ -45,19 +46,8 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
   const transfer = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    let mounted = true;
-    loadBoardConnection().then(saved => {
-      if (!mounted) return;
-      setConnection(saved);
-      setAddress(saved?.url ?? '');
-      setEditing(!saved);
-    }).catch(() => {
-      if (!mounted) return;
-      setEditing(true);
-      setError('저장한 연결 정보를 읽지 못했습니다. 보드 주소와 키를 다시 입력해 주세요.');
-    }).finally(() => { if (mounted) setLoading(false); });
     const listener = AppState.addEventListener('change', next => setForeground(next === 'active'));
-    return () => { mounted = false; listener.remove(); transfer.current?.abort(); };
+    return () => { listener.remove(); transfer.current?.abort(); };
   }, []);
 
   const perform = useCallback(async (action: () => Promise<void>) => {
@@ -82,45 +72,22 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
     setModelProgress(0);
     try {
       await transferPhoneModel(target, current.phone_model, controller.signal, setModelProgress);
-      if (!controller.signal.aborted) setStatus(await getBoardStatus(target));
+      if (!controller.signal.aborted) reportStatus(target, await getBoardStatus(target));
     } finally {
       transfer.current = null;
       if (!controller.signal.aborted) setModelProgress(null);
     }
-  }, []);
+  }, [reportStatus]);
 
   useEffect(() => {
-    if (!connection || !foreground || busy || editing) return;
-    let mounted = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    async function refresh(target: BoardConnection) {
-      try {
-        const next = await getBoardStatus(target).catch((failure: unknown) => {
-          if (mounted && !acting.current) {
-            setConnectionFailure(failure instanceof Error ? failure.message : '보드 상태를 확인할 수 없습니다.');
-          }
-          return null;
-        });
-        if (!next || !mounted || acting.current) return;
-        setStatus(next);
-        setConnectionFailure(null);
-        if (!automaticTransfer.current && !next.session_id &&
-            next.phone_model?.phase === 'pending' && next.phone_model.bundle_id === phoneModelBundle) {
-          automaticTransfer.current = true;
-          void perform(() => installModel(target, next));
-        }
-        if (!next.session_id) {
-          await reconcileCaptureSession(next, target).catch(() => {
-            if (mounted && !acting.current) setError('이전 촬영의 휴대폰 위치 공유를 정리하지 못했습니다.');
-          });
-        }
-      } finally {
-        if (mounted) timer = setTimeout(() => void refresh(target), 1800);
-      }
-    }
-    void refresh(connection);
-    return () => { mounted = false; clearTimeout(timer); };
-  }, [connection, foreground, busy, editing, perform, installModel]);
+    if (!connection || !foreground || busy || editing || connectionError || !status || status.session_id ||
+        automaticTransfer.current || status.phone_model?.phase !== 'pending' || status.phone_model.bundle_id !== phoneModelBundle) return;
+    const timer = setTimeout(() => {
+      automaticTransfer.current = true;
+      void perform(() => installModel(connection, status));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [connection, foreground, busy, editing, connectionError, status, perform, installModel]);
 
   function connect(nextAddress = address, nextToken = token) {
     Keyboard.dismiss();
@@ -129,10 +96,8 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
       const nextStatus = await getBoardStatus(next);
       await saveBoardConnection(next);
       automaticTransfer.current = false;
-      setConnection(next);
+      selectBoard(next, nextStatus);
       setAddress(next.url);
-      setStatus(nextStatus);
-      setConnectionFailure(null);
       setToken('');
       setEditing(false);
     });
@@ -147,7 +112,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
       } else {
         await startFieldCapture(connection, testMode, vehicleMode && vehicleSupported ? 'vehicle' : 'auto');
       }
-      setStatus(await getBoardStatus(connection));
+      reportStatus(connection, await getBoardStatus(connection));
     });
   }
 
@@ -156,7 +121,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
     automaticTransfer.current = true;
     void perform(async () => {
       const current = await getBoardStatus(connection);
-      setStatus(current);
+      reportStatus(connection, current);
       if (current.session_id) throw new Error(modelErrors.capture_in_progress);
       if (current.phone_model?.phase === 'ready' || current.phone_model?.phase === 'preparing') return;
       await installModel(connection, current);
@@ -165,7 +130,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
 
   const phoneModel = status?.phone_model;
   const vehicleSupported = Boolean(status?.camera_modes?.includes('vehicle'));
-  const offline = connectionFailure !== null;
+  const offline = connectionError !== null;
   const modelActive = phoneModel?.phase === 'receiving' || phoneModel?.phase === 'preparing' || modelProgress !== null;
   const modelNeeded = Boolean(phoneModel && !status?.model_configured);
   const modelVersionMatches = phoneModel?.bundle_id === phoneModelBundle;
@@ -189,7 +154,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
   const connectionColor = offline ? color.textError : status ? color.textSuccess : color.muted;
   const captureAction = <Action label={busy ? '처리 중' : canStop ? '촬영 중지' : status?.state === 'stopping' ? '촬영 정리 중' : testMode ? '테스트 촬영 시작' : '촬영 시작'}
     onPress={changeCapture} disabled={busy || (!canStart && !canStop) || (canStart && testMode && !status?.test_records_supported)} stop={canStop} />;
-  const changeAddressAction = <Action label="보드 주소 변경" onPress={() => { setEditing(true); setError(null); }}
+  const changeAddressAction = <Action label="보드 주소 변경" onPress={() => { setAddress(connection?.url ?? ''); setEditing(true); setError(null); }}
     secondary disabled={busy || Boolean(status?.session_id && !offline)} />;
 
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
@@ -197,8 +162,9 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
     {editing && <View style={styles.form}>
       <ConnectionHeading label={busy ? '보드 연결 확인 중' : error ? '보드 연결 실패' : connection ? '보드 주소 변경' : '보드 미연결'}
         tint={error ? color.textError : color.muted} />
-      {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      <BoardInstaller disabled={busy} onInstalled={result => { setAddress(result.url); connect(result.url, result.token); }} />
+      {(error || readError) && <Text accessibilityRole="alert" style={styles.error}>{error || readError}</Text>}
+      <BoardInstaller disabled={busy} initiallyExpanded={!connection} initialHost={connection?.url.match(/^http:\/\/([\d.]+):/)?.[1]}
+        onInstalled={result => { setAddress(result.url); connect(result.url, result.token); }} />
       <Text style={styles.label}>보드 주소</Text>
       <TextInput accessibilityLabel="보드 주소" value={address} onChangeText={value => { setAddress(value); setError(null); }} autoCapitalize="none"
         autoCorrect={false} keyboardType="url" placeholder="192.168.43.100:8765" placeholderTextColor={color.muted} selectionColor={color.accent}
@@ -226,8 +192,8 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
         {status && !offline && <Text accessibilityLiveRegion="polite"
           style={[styles.captureState, status.state === 'error' && styles.captureError]}>{statusLabels[status.state]}</Text>}
         <Text style={styles.note}>{status ? `${status.board_id} · ` : ''}{connection.url.replace('http://', '')}</Text>
-        {connectionFailure && <>
-          <Text style={styles.error}>{connectionFailure}</Text>
+        {connectionError && <>
+          <Text style={styles.error}>{connectionError}</Text>
           <Text style={styles.note}>{status ? '아래는 마지막 수신 값 · ' : ''}자동으로 다시 연결합니다.</Text>
         </>}
       </View>
@@ -246,6 +212,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
           : `수신 주소 미설정 · 대기 ${status.upload.pending}건`} />}
         {status.upload.last_success_ms !== null && <StatusRow label="마지막 서버 수신" value={new Date(status.upload.last_success_ms).toLocaleTimeString()} />}
         {status.upload.error && <Text style={styles.note}>서버 전송 오류 ({status.upload.error})</Text>}
+        {status.capture_archive_error && <Text accessibilityRole="alert" style={styles.error}>일반 촬영 사진을 일부 보관하지 못했습니다.</Text>}
         {status.error && <Text style={styles.error}>{boardErrors[status.error] ?? '보드에서 촬영이 중단됐습니다.'}</Text>}
       </View>}
       {phoneModel && <View style={styles.model}>
@@ -282,7 +249,7 @@ export function FieldCapturePanel({ onOpenRecords }: { onOpenRecords: (connectio
       {!status?.session_id && captureAction}
       {changeAddressAction}
     </>}
-    <Action label="테스트 촬영 보관함" onPress={() => onOpenRecords(connection)} secondary />
+    <Action label="촬영 보관함" onPress={() => onOpenRecords(connection)} secondary />
     {!editing && error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
   </ScrollView>;
 }

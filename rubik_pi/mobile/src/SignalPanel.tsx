@@ -1,35 +1,38 @@
 import { baseUrl, fetchSignalApi } from './signalApi';
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Intersection } from "./intersections";
-import { displaySignal, nextPollMs, isInvalidSignalData, type Snapshot } from "./signalTiming";
+import { timedSignal, nextPollMs, type Snapshot } from "./signalTiming";
+import { intersectionReference } from './seoulSignalReference';
+import { SignalReference } from './SignalReference';
 import { ActionButton } from "./ActionButton";
+import { CrosswalkSignalLegend } from './CrosswalkSignalLegend';
 import { StatusTag } from "./StatusTag";
 import { color, radius, type, ui } from "./uiTheme";
 const directions: Record<string, string> = {
   nt: "북", ne: "북동", et: "동", se: "남동", st: "남", sw: "남서", wt: "서", nw: "북서",
 };
 
-export function SignalPanel({ intersection, onClose }: { intersection: Intersection; onClose: () => void }) {
-  const [snapshot, setSnapshot] = useState<{ data: Snapshot; received: number } | null>(null);
-  const [seenDirections, setSeenDirections] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(baseUrl ? null :
-    "mobile/.env.local에 EXPO_PUBLIC_SIGNAL_API_URL을 설정하고 Expo를 다시 시작해 주세요.");
+type SignalRequest = { id: string };
+type SignalResult = { request: SignalRequest; snapshot?: Snapshot; started: number; directions: string[]; error?: string };
+
+export function useIntersectionSignal(id?: string) {
+  const request = useMemo(() => id ? { id } : undefined, [id]);
+  const [result, setResult] = useState<SignalResult>();
   const [now, setNow] = useState(() => Date.now());
   const [foreground, setForeground] = useState(AppState.currentState === "active");
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", state => {
-      setSnapshot(null);
-      setSeenDirections([]);
-      if (baseUrl) setError(null);
+      setResult(undefined);
+      setNow(Date.now());
       setForeground(state === "active");
     });
     return () => subscription.remove();
   }, []);
 
   useEffect(() => {
-    if (!foreground || !baseUrl) return;
+    if (!request || !foreground || !baseUrl) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController;
@@ -39,7 +42,7 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
       const started = Date.now();
       let delay = 10000;
       try {
-        const response = await fetchSignalApi(`/signals/${encodeURIComponent(intersection.id)}`, {
+        const response = await fetchSignalApi(`/signals/${encodeURIComponent(request.id)}`, {
           signal: controller.signal,
         });
         const data = await response.json();
@@ -47,26 +50,22 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
         if (!response.ok) {
           const retry = Number(data.retry_after);
           if (Number.isFinite(retry) && retry > 0) delay = Math.max(1000, retry * 1000);
-          setSnapshot(null);
-          setSeenDirections([]);
-          setError(typeof data.error === "string" ? data.error : "신호 조회에 실패했습니다.");
-        } else if (data.id !== intersection.id || !Array.isArray(data.signals)) {
+          const error = typeof data.error === "string" ? data.error : "신호 조회에 실패했습니다.";
+          setResult({ request, started, directions: [], error });
+        } else if (data.id !== request.id || !Array.isArray(data.signals)) {
           throw new Error("Invalid response");
         } else {
           // Include request duration conservatively; never prolong an old green signal.
-          setSnapshot({ data, received: started });
+          const snapshot: Snapshot = data;
+          setResult(previous => ({ request, snapshot, started, directions: [...new Set([
+            ...(previous?.request === request ? previous.directions : []), ...snapshot.signals.map(signal => signal.direction),
+          ])] }));
           setNow(Date.now());
           delay = nextPollMs(data, Date.now() - started);
-          setSeenDirections(previous => [...new Set([
-            ...previous, ...(data as Snapshot).signals.map(signal => signal.direction),
-          ])]);
-          setError(null);
         }
       } catch {
         if (!active) return;
-        setSnapshot(null);
-        setSeenDirections([]);
-        setError("신호 서버에 연결할 수 없습니다. 서버 실행과 주소를 확인해 주세요.");
+        setResult({ request, started, directions: [], error: "신호 서버에 연결할 수 없습니다. 서버 실행과 주소를 확인해 주세요." });
       } finally {
         clearTimeout(timeout);
         if (active) timer = setTimeout(poll, delay);
@@ -80,10 +79,18 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
       clearInterval(ticker);
       controller?.abort();
     };
-  }, [intersection.id, foreground]);
+  }, [request, foreground]);
 
-  const elapsed = snapshot ? Math.max(0, (now - snapshot.received) / 1000) : 0;
-  const fresh = !!snapshot?.data.fresh;
+  const current = foreground && result?.request === request ? result : undefined;
+  return { snapshot: current?.snapshot, seenDirections: current?.directions ?? [], foreground, now,
+    error: current?.error ?? (baseUrl ? undefined : "신호 서버 주소를 설정해 주세요."),
+    elapsed: current ? Math.max(0, (now - current.started) / 1000) : 0 };
+}
+
+export function SignalPanel({ intersection, signal, showMapSignals, onClose }: {
+  intersection: Intersection; signal: ReturnType<typeof useIntersectionSignal>; showMapSignals: boolean; onClose: () => void;
+}) {
+  const { snapshot, seenDirections, foreground, error, elapsed } = signal;
 
   return (
     <View style={styles.panel}>
@@ -92,29 +99,24 @@ export function SignalPanel({ intersection, onClose }: { intersection: Intersect
         <ActionButton label="닫기" variant="ghost" accessibilityLabel="신호 정보 닫기" onPress={onClose} />
       </View>
       <Text style={styles.note}>itstId: {intersection.id}</Text>
-      {snapshot?.data.mock && <Text style={styles.warning}>테스트용 합성 신호 · 실제 신호가 아닙니다</Text>}
+      {showMapSignals && <CrosswalkSignalLegend />}
+      {snapshot?.mock && <Text style={styles.warning}>테스트용 합성 신호 · 실제 신호가 아닙니다</Text>}
       <ScrollView style={styles.signals}>
         {!foreground ? <Text style={type.body}>앱으로 돌아오면 다시 조회해요.</Text> : error ? <Text style={ui.error}>{error}</Text> : !snapshot ?
-          <Text style={type.body}>실시간 신호 조회 중…</Text> : snapshot.data.signals.length === 0 ?
+          <Text style={type.body}>실시간 신호 조회 중…</Text> : snapshot.signals.length === 0 ?
             seenDirections.length === 0 ? <Text style={type.body}>현재 보행 신호 정보가 없어요. 다시 조회 중입니다.</Text> : null : null}
-        {foreground && !error && snapshot &&
-            [...snapshot.data.signals, ...seenDirections
-              .filter(direction => !snapshot.data.signals.some(s => s.direction === direction))
-              .map(direction => ({ direction, status: "unknown", remaining_seconds: null }))].map(signal => {
-              const usable = fresh && !isInvalidSignalData(signal, snapshot.data) && (signal.remaining_seconds !== null ||
-                (snapshot.data.data_age_seconds !== null &&
-                 snapshot.data.data_age_seconds + elapsed <= snapshot.data.max_age_seconds));
-              const { status, remaining } = displaySignal(signal, usable, elapsed);
-              const label = status === "green" ? "녹색" : status === "red" ? "적색" :
-                isInvalidSignalData(signal, snapshot.data) ? "invalid data" : "확인 불가";
-              return <View key={signal.direction} style={styles.row}>
-                <Text style={styles.direction}>{directions[signal.direction] ?? signal.direction} ({signal.direction})</Text>
+        {foreground && !error && snapshot && seenDirections.map(direction => {
+              const phase = timedSignal(snapshot, direction, elapsed);
+              const label = phase?.status === "green" ? "녹색" : phase?.status === "red" ? "적색" : "확인 불가";
+              return <View key={direction} style={styles.row}>
+                <Text style={styles.direction}>{directions[direction] ?? direction} ({direction})</Text>
                 <View style={styles.signalValue}>
-                  <StatusTag label={`${label}${status !== "unknown" && remaining !== null ? ` · 약 ${Math.ceil(remaining)}초` : ""}`}
-                    tone={status === "green" ? "positive" : status === "red" ? "danger" : "neutral"} />
+                  <StatusTag label={`${label}${phase ? ` · 약 ${Math.ceil(phase.remaining)}초` : ""}`}
+                    tone={phase?.status === "green" ? "positive" : phase?.status === "red" ? "danger" : "neutral"} />
                 </View>
               </View>;
             })}
+        <SignalReference key={intersection.id} reference={intersectionReference(undefined, intersection)} />
       </ScrollView>
     </View>
   );
@@ -129,7 +131,7 @@ const styles = StyleSheet.create({
   note: { ...type.note, ...type.number, marginVertical: 4 },
   warning: { ...type.note, backgroundColor: color.warningTint, color: color.warning,
     borderRadius: radius.control, padding: 8, fontWeight: "700", marginVertical: 6 },
-  signals: { maxHeight: 220, marginVertical: 8 },
+  signals: { maxHeight: 340, marginVertical: 8 },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border },
   direction: { ...type.label, flexShrink: 1 },

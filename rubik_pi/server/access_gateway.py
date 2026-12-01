@@ -18,7 +18,8 @@ from urllib.parse import urlsplit
 
 
 TOKEN = re.compile(r"[0-9a-f]{64}")
-READ_PATH = re.compile(r"/(?:health|signals/[0-9]+|places/search|routes)")
+WALKABILITY_SNAPSHOT = "/v1/walkability/snapshot"
+READ_PATH = re.compile(r"/(?:health|signals/[0-9]+|places/search|routes|subway/arrivals|v1/walkability(?:/snapshot)?)")
 INVITE_SCRIPT = """
 const button = document.querySelector('a');
 const code = location.hash.slice(1);
@@ -193,24 +194,36 @@ class Credentials:
 
 
 class GatewayHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def setup(self):
         self.request.settimeout(20)
         super().setup()
 
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:
+            pass  # The caller disconnected; no client data needs to be logged.
+
     def log_message(self, *_):
         pass
 
-    def reply(self, status, body, content_type="application/json; charset=utf-8", headers=()):
+    def reply(self, status, body, content_type="application/json; charset=utf-8", headers=(), cache_control="no-store"):
         self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if status != 304:
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache_control)
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         for name, value in headers:
             self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+        if status != 304:
+            self.wfile.write(body)
 
     def json_reply(self, status, payload):
         self.reply(status, json.dumps(payload, ensure_ascii=False).encode())
@@ -219,6 +232,37 @@ class GatewayHandler(BaseHTTPRequestHandler):
         if self.path.startswith("/") and not self.path.startswith("//"):
             return self.path.partition("?")[0]
         return ""
+
+    def permits_read(self, token):
+        return token != self.server.upload_token and self.server.credentials.permits_read(token)
+
+    def permits_upload(self, token):
+        expected = self.server.upload_token
+        return (expected is not None and bool(re.fullmatch(r"[!-~]{16,128}", token))
+                and secrets.compare_digest(token, expected))
+
+    def proxy(self, method, path, payload=None, headers=None):
+        snapshot = method == "GET" and path.partition("?")[0] == WALKABILITY_SNAPSHOT
+        with closing(HTTPConnection("127.0.0.1", self.server.upstream_port, timeout=35)) as upstream:
+            try:
+                upstream.request(method, path, body=payload, headers=headers or {})
+                response = upstream.getresponse()
+                body = response.read()
+            except (HTTPException, OSError, ValueError):
+                if snapshot:
+                    self.json_reply(503, {"error": "walkability_unavailable"})
+                else:
+                    self.json_reply(502, {"error": "API 서버에 연결할 수 없습니다."})
+                return
+        retry = response.getheader("Retry-After", "")
+        reply_headers = [("Retry-After", retry)] if retry.isascii() and retry.isdecimal() else []
+        cache_control = "no-store"
+        if snapshot and response.status in (200, 304):
+            etag = response.getheader("ETag", "")
+            if re.fullmatch(r'"[0-9a-f]{64}"', etag):
+                reply_headers.append(("ETag", etag))
+            cache_control = "private, no-cache"
+        self.reply(response.status, body, headers=reply_headers, cache_control=cache_control)
 
     def do_GET(self):
         path = self.request_path()
@@ -231,55 +275,69 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self.json_reply(404, {"error": "요청 경로를 찾을 수 없습니다."})
             return
         scheme, _, token = self.headers.get("Authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not self.server.credentials.permits_read(token):
+        if scheme.lower() != "bearer" or not self.permits_read(token):
             self.json_reply(401, {"error": "이 앱의 서버 접근 권한이 필요합니다."})
             return
-        with closing(HTTPConnection("127.0.0.1", self.server.upstream_port, timeout=35)) as upstream:
-            try:
-                upstream.request("GET", self.path)
-                response = upstream.getresponse()
-                body = response.read()
-            except (HTTPException, OSError):
-                self.json_reply(502, {"error": "API 서버에 연결할 수 없습니다."})
+        headers = {}
+        if path in ("/v1/walkability", WALKABILITY_SNAPSHOT):
+            if not self.server.read_proxy_token:
+                if path == WALKABILITY_SNAPSHOT:
+                    self.json_reply(404, {"error": "walkability_unsupported"})
+                else:
+                    self.json_reply(503, {"error": "walkability_unavailable"})
                 return
-        retry = response.getheader("Retry-After", "")
-        headers = (("Retry-After", retry),) if retry.isascii() and retry.isdecimal() else ()
-        self.reply(response.status, body, headers=headers)
+            headers["Authorization"] = f"Bearer {self.server.read_proxy_token}"
+            if path == WALKABILITY_SNAPSHOT and "If-None-Match" in self.headers:
+                headers["If-None-Match"] = self.headers["If-None-Match"]
+        self.proxy("GET", self.path, headers=headers)
 
     def do_POST(self):
-        if self.request_path() == "/crossing-options":
-            scheme, _, token = self.headers.get("Authorization", "").partition(" ")
-            if scheme.lower() != "bearer" or not self.server.credentials.permits_read(token):
-                self.json_reply(401, {"error": "이 앱의 서버 접근 권한이 필요합니다."})
-                return
+        path = self.request_path()
+        if path in ("/crossing-options", "/v1/observations"):
+            authorization = self.headers.get("Authorization", "")
+            scheme, _, token = authorization.partition(" ")
+            upload = path == "/v1/observations"
             length = self.headers.get("Content-Length", "")
-            if not re.fullmatch(r"[0-9]{1,7}", length) or not 0 < int(length) <= 1_000_000:
+            limit = 16_384 if upload else 1_000_000
+            if not re.fullmatch(r"[0-9]{1,7}", length) or not 0 < int(length) <= limit:
+                self.close_connection = True
                 self.json_reply(413, {"error": "요청 크기가 올바르지 않습니다."})
                 return
             try:
                 payload = self.rfile.read(int(length))
                 if len(payload) != int(length):
-                    self.json_reply(400, {"error": "요청 본문이 불완전합니다."})
-                    return
-                with closing(HTTPConnection("127.0.0.1", self.server.upstream_port, timeout=35)) as upstream:
-                    upstream.request("POST", "/crossing-options", body=payload,
-                                     headers={"Content-Type": "application/json"})
-                    response = upstream.getresponse()
-                    body = response.read()
-            except (HTTPException, OSError):
-                self.json_reply(502, {"error": "API 서버에 연결할 수 없습니다."})
+                    raise OSError
+            except OSError:
+                self.close_connection = True
+                self.json_reply(400, {"error": "요청 본문을 읽지 못했습니다."})
                 return
-            self.reply(response.status, body)
+            valid = self.permits_upload(token) if upload else self.permits_read(token)
+            if scheme.lower() != "bearer" or not valid:
+                self.json_reply(401, {"error": "이 앱의 서버 접근 권한이 필요합니다."})
+                return
+            headers = {"Content-Type": "application/json"}
+            if upload:
+                headers["Authorization"] = authorization
+            self.proxy("POST", path, payload, headers)
             return
-        if self.request_path() != "/v1/invites/redeem":
+        if path != "/v1/invites/redeem":
+            self.close_connection = True
             self.json_reply(404, {"error": "요청 경로를 찾을 수 없습니다."})
             return
         length = self.headers.get("Content-Length", "")
         if not re.fullmatch(r"[0-9]{1,4}", length) or not 0 < int(length) <= 512:
+            self.close_connection = True
             self.json_reply(400, {"error": "초대 요청이 올바르지 않습니다."})
             return
         try:
-            data = json.loads(self.rfile.read(int(length)))
+            payload = self.rfile.read(int(length))
+            if len(payload) != int(length):
+                raise OSError
+            data = json.loads(payload)
+        except OSError:
+            self.close_connection = True
+            self.json_reply(400, {"error": "요청 본문을 읽지 못했습니다."})
+            return
         except (UnicodeError, ValueError):
             data = None
         if not isinstance(data, dict) or not self.server.credentials.redeem(data.get("code"), data.get("device")):
@@ -289,9 +347,11 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
 
 class Gateway(ThreadingHTTPServer):
-    def __init__(self, address, credentials, upstream_port=8000):
+    def __init__(self, address, credentials, upstream_port=8000, read_proxy_token=None, upload_token=None):
         self.credentials = credentials
         self.upstream_port = upstream_port
+        self.read_proxy_token = read_proxy_token
+        self.upload_token = upload_token
         super().__init__(address, GatewayHandler)
 
 
@@ -300,7 +360,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, required=True)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("serve")
+    serve = commands.add_parser("serve")
+    serve.add_argument("--port", type=int, default=8001)
+    serve.add_argument("--upstream-port", type=int, default=8000)
     commands.add_parser("set-read-key")
     commands.add_parser("list")
     commands.add_parser("list-apk-invites")
@@ -321,7 +383,14 @@ def main():
     credentials = Credentials(args.db)
 
     if args.command == "serve":
-        with Gateway(("127.0.0.1", 8001), credentials) as server:
+        read_proxy_token = os.environ.get("RUBIK_WALKABILITY_READ_PROXY_TOKEN")
+        upload_token = os.environ.get("RUBIK_FIELD_UPLOAD_TOKEN")
+        if read_proxy_token is not None and not re.fullmatch(r"[!-~]{16,128}", read_proxy_token):
+            parser.error("Invalid RUBIK_WALKABILITY_READ_PROXY_TOKEN")
+        if upload_token is not None and (not re.fullmatch(r"[!-~]{16,128}", upload_token) or upload_token == read_proxy_token):
+            parser.error("Set a separate RUBIK_FIELD_UPLOAD_TOKEN for board uploads")
+        with Gateway(("127.0.0.1", args.port), credentials, args.upstream_port, read_proxy_token, upload_token) as server:
+            print(f"Gateway listening on http://127.0.0.1:{server.server_port}", flush=True)
             server.serve_forever()
     elif args.command == "set-read-key":
         try:

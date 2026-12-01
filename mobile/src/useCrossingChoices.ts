@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { WalkingRoute } from './useWalkingRoute';
 import type { CrossingChoice } from './crossingChoices';
-const baseUrl=process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/,'');
+import { baseUrl, fetchSignalApi } from './signalApi';
 export function useCrossingChoices(route:WalkingRoute|undefined) {
   const [result,setResult]=useState<{route:WalkingRoute;choices:CrossingChoice[];error?:string}|null>(null);
   useEffect(()=>{
@@ -10,7 +10,7 @@ export function useCrossingChoices(route:WalkingRoute|undefined) {
     const timeout=setTimeout(()=>controller.abort(),20000);
     async function load(){
       try {
-        const response=await fetch(`${baseUrl}/crossing-options`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({links:route!.links}),signal:controller.signal});
+        const response=await fetchSignalApi('/crossing-options',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({links:route!.links}),signal:controller.signal});
         const data=await response.json();
         if(!response.ok||!Array.isArray(data.choices)) throw new Error(data.error||'횡단 순서 비교 실패');
         if(active) setResult({route:route!,choices:data.choices});

@@ -3,7 +3,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ActionButton } from './ActionButton';
 import {
-  installBoard, SetupError, setupSizeMB, validateSetupRequest, type SetupProgress, type SetupResult, type SetupStep,
+  checkBoardQualcomm, installBoard, SetupError, setupSizeMB, validateSetupRequest,
+  type QualcommStatus, type SetupProgress, type SetupResult, type SetupStep,
 } from './boardSetup';
 import { setupBundleBytes } from './boardSetupBundle';
 import { color, radius, type, ui } from './uiTheme';
@@ -22,17 +23,20 @@ function KeepScreenOn() {
 }
 
 /** Installs the field-capture service on a fresh board over SSH, then hands the connection back. */
-export function BoardInstaller({ onInstalled, disabled }: {
+export function BoardInstaller({ onInstalled, disabled, initialHost = '', initiallyExpanded = false }: {
   onInstalled: (result: SetupResult) => void;
   disabled?: boolean;
+  initialHost?: string;
+  initiallyExpanded?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [host, setHost] = useState('');
+  const [expanded, setExpanded] = useState(initiallyExpanded);
+  const [host, setHost] = useState(initialHost);
   const [username, setUsername] = useState('ubuntu');
   const [password, setPassword] = useState('');
   const [boardId, setBoardId] = useState('');
   const [progress, setProgress] = useState<SetupProgress | null>(null);
-  const [running, setRunning] = useState(false);
+  const [checkedQualcomm, setCheckedQualcomm] = useState<QualcommStatus | null>(null);
+  const [running, setRunning] = useState<'check' | 'install' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [errorLog, setErrorLog] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -40,41 +44,49 @@ export function BoardInstaller({ onInstalled, disabled }: {
 
   useEffect(() => () => job.current?.abort(), []);
 
-  async function start() {
+  async function start(kind: 'check' | 'install') {
     const request = { host, username, password, boardId };
-    const invalid = validateSetupRequest(request);
+    const invalid = validateSetupRequest({ ...request, boardId: kind === 'install' ? boardId : '' });
     setError(invalid);
     setErrorLog([]);
     setWarnings([]);
     if (invalid) return;
+    setCheckedQualcomm(null);
+    setProgress(null);
     const controller = new AbortController();
     job.current = controller;
-    setRunning(true);
+    setRunning(kind);
     try {
+      if (kind === 'check') {
+        const status = await checkBoardQualcomm(request);
+        if (!controller.signal.aborted) setCheckedQualcomm(status);
+        return;
+      }
       const result = await installBoard(request, controller.signal, setProgress);
       setPassword('');
       setWarnings(result.warnings);
       onInstalled(result);
     } catch (failure) {
       if (!controller.signal.aborted || failure instanceof SetupError) {
-        setError(failure instanceof Error ? failure.message : '설치하지 못했습니다.');
+        setError(failure instanceof Error ? failure.message : '보드 작업을 완료하지 못했습니다.');
         setErrorLog(failure instanceof SetupError ? failure.log.slice(-12) : []);
       }
     } finally {
       job.current = null;
-      setRunning(false);
+      setRunning(null);
     }
   }
 
   const current = progress ? steps.findIndex(step => step.key === progress.step) : -1;
   const uploadPct = progress ? Math.min(100, Math.floor(progress.uploadedBytes * 100 / setupBundleBytes)) : 0;
   const log = error ? errorLog : progress?.log.slice(-12) ?? [];
+  const qualcomm = checkedQualcomm ?? progress?.qualcomm;
 
   return <View style={styles.box}>
     {running && <KeepScreenOn />}
-    <Pressable accessibilityRole="button" accessibilityLabel="휴대폰으로 새 보드 설치" accessibilityState={{ expanded }}
+    <Pressable accessibilityRole="button" accessibilityLabel="휴대폰으로 새 보드 설치 (권장)" accessibilityState={{ expanded }}
       onPress={() => setExpanded(value => !value)} style={({ pressed }) => [styles.toggle, pressed && ui.pressed]}>
-      <Text style={styles.title}>휴대폰으로 새 보드 설치</Text>
+      <Text style={styles.title}>휴대폰으로 새 보드 설치 (권장)</Text>
       <Text style={styles.note}>{expanded ? '접기' : '펼치기'}</Text>
     </Pressable>
     {!expanded && <Text style={styles.note}>Ubuntu와 Tailscale만 설치된 보드를 이 휴대폰에서 바로 준비할 수 있어요.</Text>}
@@ -82,11 +94,14 @@ export function BoardInstaller({ onInstalled, disabled }: {
       <Text style={styles.note}>
         보드가 인터넷과 Tailscale에 연결돼 있고, 이 휴대폰도 같은 Tailscale에 로그인돼 있어야 합니다. 앱에 포함된 설치 파일(약 {setupSizeMB}MB)을 SSH로 보내 설치해요.
       </Text>
-      <Field label="보드 주소 (Tailscale IP)" value={host} onChange={setHost} placeholder="100.64.0.10" editable={!running} keyboardType="numbers-and-punctuation" />
+      <Field label="보드 주소 (Tailscale IP)" value={host} onChange={value => {
+        setHost(value); setCheckedQualcomm(null); setProgress(null);
+      }} placeholder="100.64.0.10" editable={!running} keyboardType="numbers-and-punctuation" />
       <Field label="Ubuntu 계정" value={username} onChange={setUsername} placeholder="ubuntu" editable={!running} />
       <Field label="비밀번호" value={password} onChange={setPassword} editable={!running} secure />
       <Field label="보드 이름 (선택)" value={boardId} onChange={setBoardId} placeholder="rubik-02" editable={!running} />
-      <Text style={styles.note}>비밀번호는 sudo 설치에만 쓰고 휴대폰에 저장하지 않아요. 설치하는 동안 보드에 잠시 권한 600 파일로 두었다가 지웁니다.</Text>
+      <Text style={styles.note}>비밀번호는 SSH 접속과 sudo 설치에 쓰며 휴대폰에 저장하지 않아요. Qualcomm 점검은 패키지와 장치 상태를 조회합니다.</Text>
+      {qualcomm && <QualcommCheckResult status={qualcomm} installation={Boolean(progress)} />}
       {progress && <View style={styles.steps} accessibilityLiveRegion="polite">
         {steps.map((step, index) => {
           const state = error && index === current ? 'failed' : index < current || progress.step === 'done' ? 'done' : index === current ? 'active' : 'waiting';
@@ -101,10 +116,26 @@ export function BoardInstaller({ onInstalled, disabled }: {
       {log.length > 0 && <Text selectable style={styles.log}>{log.join('\n')}</Text>}
       {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       {warnings.length > 0 && <Text style={styles.warning}>{`설치 중 확인할 점:\n${warnings.join('\n')}`}</Text>}
-      {running
+      {!running && <ActionButton variant="secondary" label="Qualcomm 패키지 확인" onPress={() => void start('check')} disabled={disabled} />}
+      {running === 'check' && <Text style={styles.note} accessibilityLiveRegion="polite">Qualcomm 패키지 확인 중…</Text>}
+      {running === 'install'
         ? <ActionButton variant="secondary" label="취소" onPress={() => job.current?.abort()} />
-        : <ActionButton label={error ? '다시 시도' : '설치 시작'} onPress={() => void start()} disabled={disabled} />}
+        : <ActionButton label="설치 시작" onPress={() => void start('install')} disabled={disabled || Boolean(running)} />}
     </>}
+  </View>;
+}
+
+function QualcommCheckResult({ status, installation }: { status: QualcommStatus; installation: boolean }) {
+  const missing = status.packages.some(item => item.version === null);
+  return <View style={styles.steps} accessibilityLiveRegion="polite">
+    <Text style={styles.label}>{installation ? '설치 전 Qualcomm 상태' : 'Qualcomm 점검 결과'}</Text>
+    {status.packages.map(({ name, version }) => <Text key={name} style={styles.note}>
+      {name} · {version ? `설치됨 (${version})` : '미설치'}
+    </Text>)}
+    <Text style={styles.note}>QNN HTP 라이브러리 · {status.htp ? '있음' : '없음'}</Text>
+    <Text style={styles.note}>FastRPC cDSP 장치 · {status.cdsp ? '있음' : '없음'}</Text>
+    {missing && <Text style={styles.warning}>미설치 패키지는 설치 시작 시 보드에서 내려받습니다.</Text>}
+    {!status.cdsp && <Text style={styles.warning}>패키지를 방금 설치했다면 보드를 재부팅한 뒤 cDSP 장치를 다시 확인하세요.</Text>}
   </View>;
 }
 

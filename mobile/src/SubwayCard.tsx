@@ -2,8 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {EstimatedTime} from './EstimatedTime';
 import {platformSeconds, subwayEstimate, type SubwayDirection} from './subwayTiming';
-
-const base = process.env.EXPO_PUBLIC_SIGNAL_API_URL?.replace(/\/$/, '');
+import {baseUrl as base, fetchSignalApi} from './signalApi';
 
 export function useSubwayDirections(station: string|null, active: boolean) {
   const [result, setResult] = useState<{station:string; directions: SubwayDirection[]; error?: string} | null>(null);
@@ -19,7 +18,7 @@ export function useSubwayDirections(station: string|null, active: boolean) {
       const timeout = setTimeout(cancel, 10000);
       try {
         if (!base) throw new Error('서버 주소가 설정되지 않았어요.');
-        const response = await fetch(`${base}/subway/arrivals?station=${encodeURIComponent(station!)}`, {signal:request.signal});
+        const response = await fetchSignalApi(`/subway/arrivals?station=${encodeURIComponent(station!)}`, {signal:request.signal});
         const data = await response.json();
         if (!response.ok || !Array.isArray(data.directions)) throw new Error(data.error || '열차 조회에 실패했어요.');
         if (!stopped) setResult({station:station!,directions:data.directions});

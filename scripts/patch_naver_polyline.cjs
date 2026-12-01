@@ -2,7 +2,9 @@
 // Apply at install time so the fix survives npm ci on teammates' machines.
 const fs=require('node:fs');
 const path=require('node:path');
-const root=path.resolve(__dirname,'../mobile/node_modules/@mj-studio/react-native-naver-map');
+// Optional argument: the app folder whose node_modules to patch (default: the general app).
+const app=process.argv[2]?path.resolve(process.argv[2]):path.resolve(__dirname,'../mobile');
+const root=path.join(app,'node_modules/@mj-studio/react-native-naver-map');
 function edit(relative,before,after,marker){
  const file=path.join(root,relative),source=fs.readFileSync(file,'utf8');
  if(source.includes(marker))return;

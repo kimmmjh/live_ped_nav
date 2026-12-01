@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import math
 from pathlib import Path
 import sqlite3
-from zoneinfo import ZoneInfo
+import time
 
 from requests.adapters import HTTPAdapter
 
@@ -13,15 +13,16 @@ from server import signals
 
 
 DAILY_LIMIT = 800
-KST = ZoneInfo("Asia/Seoul")
+KST = signals.KST
 BUDGET_DB = Path(__file__).resolve().parent.parent / "tdata-usage.sqlite3"
 
 
 class DailyBudgetAdapter(HTTPAdapter):
-    def __init__(self, path, limit=DAILY_LIMIT):
+    def __init__(self, path, limit=DAILY_LIMIT, *, clock=time.time):
         super().__init__(max_retries=0)
         self.path = path
         self.limit = limit
+        self.clock = clock
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS requests_by_day "
@@ -32,7 +33,7 @@ class DailyBudgetAdapter(HTTPAdapter):
         try:
             with closing(sqlite3.connect(self.path)) as db, db:
                 db.execute("BEGIN IMMEDIATE")
-                now = datetime.now(KST)
+                now = datetime.fromtimestamp(self.clock(), KST)
                 result = db.execute(
                     "INSERT INTO requests_by_day (day, attempts) VALUES (?, 1) "
                     "ON CONFLICT(day) DO UPDATE SET attempts = attempts + 1 "
@@ -46,6 +47,14 @@ class DailyBudgetAdapter(HTTPAdapter):
         except sqlite3.Error:
             raise DataError("TDATA allowance counter unavailable", 60) from None
 
+    def calls_on(self, day):
+        try:
+            with closing(sqlite3.connect(self.path)) as db:
+                row = db.execute("SELECT attempts FROM requests_by_day WHERE day = ?", (day.isoformat(),)).fetchone()
+                return row[0] if row else 0
+        except sqlite3.Error:
+            raise DataError("TDATA allowance counter unavailable", 60) from None
+
     def send(self, request, **kwargs):
         self.reserve()
         return super().send(request, **kwargs)
@@ -54,9 +63,12 @@ class DailyBudgetAdapter(HTTPAdapter):
 class BudgetedClient(Client):
     def __init__(self, signal_key, map_key):
         super().__init__(signal_key, map_key)
-        adapter = DailyBudgetAdapter(BUDGET_DB)
-        self.session.mount("https://", adapter)
-        self.session.mount("http://", adapter)
+        self.budget = DailyBudgetAdapter(BUDGET_DB)
+        self.session.mount("https://", self.budget)
+        self.session.mount("http://", self.budget)
+
+    def calls_on(self, day):
+        return self.budget.calls_on(day)
 
 
 if __name__ == "__main__":

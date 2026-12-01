@@ -13,6 +13,9 @@ type Registration = {
   pending?: { code: string; device: string };
 };
 
+let registrationQueue = Promise.resolve();
+let bundledRegistration: Promise<boolean> | undefined;
+
 async function readRegistration(origin: string): Promise<Registration> {
   const stored = await SecureStore.getItemAsync(registrationKey);
   if (!stored) return { origin };
@@ -25,10 +28,18 @@ export function inviteCode(url: string) {
 }
 
 export function redeemBundledInvite() {
-  return hasBundledInvite && bundledInvite ? redeemInvite(bundledInvite, true) : Promise.resolve(false);
+  if (!hasBundledInvite || !bundledInvite) return Promise.resolve(false);
+  bundledRegistration ??= redeemInvite(bundledInvite, true).finally(() => { bundledRegistration = undefined; });
+  return bundledRegistration;
 }
 
-export async function redeemInvite(code: string, onlyUnregistered = false) {
+export function redeemInvite(code: string, onlyUnregistered = false) {
+  const registration = registrationQueue.then(() => registerDevice(code, onlyUnregistered));
+  registrationQueue = registration.then(() => undefined, () => undefined);
+  return registration;
+}
+
+async function registerDevice(code: string, onlyUnregistered: boolean) {
   if (!baseUrl?.startsWith('https://')) throw new Error('HTTPS 서버 주소가 필요합니다.');
   const registration = await readRegistration(baseUrl);
   if (onlyUnregistered && registration.token) return false;
@@ -61,7 +72,11 @@ export async function fetchSignalApi(path: string, options: RequestInit = {}) {
   if (!baseUrl) throw new Error('서버 주소가 설정되지 않았습니다.');
   const headers = new Headers(options.headers);
   if (baseUrl.startsWith('https://')) {
-    const { token } = await readRegistration(baseUrl);
+    let { token } = await readRegistration(baseUrl);
+    if (!token && hasBundledInvite && !options.signal?.aborted) {
+      await redeemBundledInvite();
+      ({ token } = await readRegistration(baseUrl));
+    }
     if (token) headers.set('Authorization', `Bearer ${token}`);
   }
   return fetch(`${baseUrl}${path}`, { ...options, headers });

@@ -11,12 +11,20 @@ export type SetupProgress = {
   step: SetupStep;
   uploadedBytes: number;
   log: string[];
+  qualcomm?: QualcommStatus;
 };
 export type SetupResult = { url: string; token: string; boardId: string; warnings: string[] };
 export type SetupRequest = { host: string; username: string; password: string; boardId: string };
 
+// Matches QNN_PACKAGES in rubik_pi/board_setup/install.sh.
+const qualcommPackages = ['qairt-libs', 'qairt-dsp-binaries', 'qcom-fastrpc1'] as const;
+export type QualcommStatus = {
+  packages: { name: typeof qualcommPackages[number]; version: string | null }[];
+  htp: boolean;
+  cdsp: boolean;
+};
+
 export const setupSizeMB = Math.round(setupBundleBytes / 1e6);
-const EXIT = '__RUBIK_EXIT:';
 const DONE = /__RUBIK_DONE:(\d+)/;
 const ARCHIVE = 'rubik-field-setup.tar.gz';
 const FOLDER = 'rubik-field-setup';
@@ -44,7 +52,7 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 // Install output shown in the app never includes the connection key.
 const visibleLines = (text: string) => text.split('\n').map(line => line.trimEnd())
-  .filter(line => line && !line.startsWith('RUBIK_FIELD_SETUP_RESULT') && !line.startsWith(EXIT) && !DONE.test(line)
+  .filter(line => line && !line.startsWith('RUBIK_FIELD_SETUP_RESULT') && !DONE.test(line)
     && !/\b[0-9a-f]{64}\b/.test(line));
 
 function friendly(error: unknown) {
@@ -56,6 +64,47 @@ function friendly(error: unknown) {
   return message;
 }
 
+async function readQualcommStatus(id: string): Promise<QualcommStatus> {
+  const { code, output } = await BoardSsh.exec(id, [
+    'command -v dpkg-query >/dev/null 2>&1 || exit 1',
+    `for package in ${qualcommPackages.join(' ')}; do`,
+    '  version=missing',
+    '  if [ "$(dpkg-query -W -f=\'${db:Status-Status}\' "$package" 2>/dev/null)" = installed ]; then',
+    '    version=$(dpkg-query -W -f=\'${Version}\' "$package")',
+    '  fi',
+    '  printf "RUBIK_QNN %s %s\\n" "$package" "$version"',
+    'done',
+    'if test -e /usr/lib/libQnnHtp.so; then echo "RUBIK_QNN htp yes"; else echo "RUBIK_QNN htp no"; fi',
+    'if test -e /dev/fastrpc-cdsp; then echo "RUBIK_QNN cdsp yes"; else echo "RUBIK_QNN cdsp no"; fi',
+  ].join('\n'), 15);
+  const items = new Map(Array.from(output.matchAll(/^RUBIK_QNN ([a-z0-9-]+) ([0-9A-Za-z.+:~_-]+)\s*$/gm),
+    match => [match[1], match[2]]));
+  if (code !== 0 || !qualcommPackages.every(name => items.has(name))
+    || !['yes', 'no'].includes(items.get('htp') ?? '') || !['yes', 'no'].includes(items.get('cdsp') ?? '')) {
+    throw new SetupError('Qualcomm 패키지 상태를 읽지 못했습니다. 보드의 Ubuntu 및 SSH 연결을 확인해 주세요.');
+  }
+  return {
+    packages: qualcommPackages.map(name => ({ name, version: items.get(name) === 'missing' ? null : items.get(name)! })),
+    htp: items.get('htp') === 'yes',
+    cdsp: items.get('cdsp') === 'yes',
+  };
+}
+
+export async function checkBoardQualcomm({ host, username, password }: SetupRequest) {
+  let id: string | undefined;
+  try {
+    id = (await BoardSsh.connect(host.trim(), 22, username.trim(), password)).id;
+    return await readQualcommStatus(id);
+  } catch (error) {
+    if (error instanceof SetupError) throw error;
+    throw new SetupError(friendly(error));
+  } finally {
+    if (id) {
+      try { BoardSsh.disconnect(id); } catch { /* already closed */ }
+    }
+  }
+}
+
 export async function installBoard(
   request: SetupRequest, signal: AbortSignal, onProgress: (progress: SetupProgress) => void,
 ): Promise<SetupResult> {
@@ -65,11 +114,13 @@ export async function installBoard(
   let log: string[] = [];
   let uploadedBytes = 0;
   let step = 'connect' as SetupStep;
+  let qualcomm: QualcommStatus | undefined;
   const report = (next: Partial<SetupProgress> = {}) => {
     step = next.step ?? step;
     uploadedBytes = next.uploadedBytes ?? uploadedBytes;
     log = next.log ?? log;
-    onProgress({ step, uploadedBytes, log });
+    qualcomm = next.qualcomm ?? qualcomm;
+    onProgress({ step, uploadedBytes, log, qualcomm });
   };
   const stopIfCancelled = () => { if (signal.aborted) throw new SetupError('설치를 취소했어요. 보드에서 이미 시작된 설치는 끝까지 진행됩니다.', log); };
 
@@ -84,19 +135,15 @@ export async function installBoard(
     try { BoardSsh.disconnect(id); } catch { /* already closed */ }
     id = (await BoardSsh.connect(host, 22, username, request.password)).id;
   };
-  // Runs a command and reads the exit status from a marker (NMSSH on iOS has no exit status).
-  const run = async (command: string, timeoutSeconds = 60) => {
-    const { output } = await BoardSsh.exec(id, `${command}\necho "${EXIT}$?"`, timeoutSeconds);
-    const marker = output.lastIndexOf(EXIT);
-    const code = marker < 0 ? -1 : Number.parseInt(output.slice(marker + EXIT.length), 10);
-    return { code, output: marker < 0 ? output : output.slice(0, marker) };
-  };
+  const run = (command: string, timeoutSeconds = 60) => BoardSsh.exec(id, command, timeoutSeconds);
   const cleanupSecrets = () => run(`rm -f "$HOME/${PASSWORD_FILE}" "$HOME/${ASKPASS}"`).catch(() => undefined);
 
   try {
     const system = await run('uname -m; . /etc/os-release; echo "$PRETTY_NAME"; command -v sudo');
     if (!system.output.includes('aarch64')) throw new SetupError('RUBIK Pi(ARM64) Ubuntu가 아닌 것 같습니다.', visibleLines(system.output));
     if (!system.output.includes('/sudo')) throw new SetupError('보드에 sudo가 없습니다.', visibleLines(system.output));
+    report({ qualcomm: await readQualcommStatus(id) });
+    stopIfCancelled();
 
     // sudo reads the password from a private file through SUDO_ASKPASS, never from a command line.
     await BoardSsh.writePrivateFile(id, PASSWORD_FILE, `${request.password}\n`);

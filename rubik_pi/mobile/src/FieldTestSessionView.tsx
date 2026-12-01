@@ -45,6 +45,13 @@ type CapturePoint = {
 type PhotoFilter = { title: string; items: TimelineItem[]; point?: CapturePoint };
 type VerdictFilter = 'all' | PinVerdict;
 type Gap = { previous: number | null; next: number | null };
+
+function formatSessionTimestamp(timestamp: number) {
+  const date = new Date(timestamp);
+  const twoDigits = (value: number) => String(value).padStart(2, '0');
+  return `${twoDigits(date.getFullYear() % 100)}${twoDigits(date.getMonth() + 1)}${twoDigits(date.getDate())} ${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+}
+
 const verdictChips: { value: VerdictFilter; label: string; color?: string }[] = [
   { value: 'all', label: '전체' },
   { value: 'passable', label: '원활', color: color.success },
@@ -255,7 +262,7 @@ export function FieldTestSessionView({ session, connection, onBack }: {
       for (const record of records) {
         if (controller.signal.aborted) return;
         if (saved.has(record.id)) continue;
-        const photo = await getFieldTestPhoto(connection, record.id);
+        const photo = await getFieldTestPhoto(connection, record.id, session.capture_kind);
         if (controller.signal.aborted) return;
         await saveFieldTestPhoto(photo);
         if (!controller.signal.aborted) setSavedCount(++done);
@@ -301,17 +308,23 @@ export function FieldTestSessionView({ session, connection, onBack }: {
   const hasCompletedCopy = total > 0 && savedCount === total;
   return <View style={styles.flex}>
     <View style={[styles.flex, selected && styles.hidden]}>
-      <View style={styles.header}>
-        <ActionButton variant="secondary" label="세션 목록" onPress={onBack} />
-        <Text style={styles.boardId}>{session.board_id}</Text>
+      <View style={styles.sessionHeader}>
+        <ActionButton variant="secondary" label="목록" accessibilityLabel="세션 목록으로 돌아가기"
+          style={styles.sessionAction} onPress={onBack} />
+        <View style={styles.sessionHeading} accessible accessibilityRole="header"
+          accessibilityLabel={`${fullTime.format(session.first_captured_at_ms)}, ${session.board_id}`}>
+          <Text style={styles.sessionTimestamp} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {formatSessionTimestamp(session.first_captured_at_ms)}
+          </Text>
+          <Text style={type.note} numberOfLines={1}>{session.board_id}</Text>
+        </View>
+        {connection ? <ActionButton label="저장" accessibilityLabel="세션 전체 저장" style={styles.sessionAction}
+          disabled={!records?.length || saving || hasCompletedCopy} onPress={() => void saveSession()} />
+          : <View style={styles.sessionAction} />}
       </View>
-      <Text style={styles.title} accessibilityRole="header">{fullTime.format(session.first_captured_at_ms)}</Text>
-      <View style={styles.meta}>
-        <Text style={styles.note}>사진 {total}장 · 위치 {session.located_count}장</Text>
-        {connection && <ActionButton disabled={!records?.length || saving || hasCompletedCopy}
-          label={hasCompletedCopy ? '휴대폰에 저장됨' : saving ? `저장 중 ${savedCount ?? 0}/${total}` : '세션 전체 저장'}
-          onPress={() => void saveSession()} />}
-      </View>
+      {connection && (saving || hasCompletedCopy) && <Text style={[styles.note, styles.saveStatus]} accessibilityLiveRegion="polite">
+        {hasCompletedCopy ? '휴대폰에 저장됨' : `저장 중 ${savedCount ?? 0}/${total}`}
+      </Text>}
       {saveError && <Text style={styles.error} accessibilityRole="alert">{saveError} 다시 누르면 이어서 저장해요.</Text>}
       {links.length > 0 && <Text style={styles.note}>{linkSummary}</Text>}
       {records && records.length > 0 && <View style={styles.chips} accessibilityRole="tablist">
@@ -475,7 +488,7 @@ function PhotoDetail({ item, connection, match, link, gap, matching, onBack, pos
     async function load() {
       try {
         const cached = await getSavedFieldTestPhoto(record.id).catch(() => null);
-        const result = cached ?? (connection ? await getFieldTestPhoto(connection, record.id) : null);
+        const result = cached ?? (connection ? await getFieldTestPhoto(connection, record.id, record.capture_kind) : null);
         if (!mounted) return;
         setSaved(Boolean(cached));
         setPhoto(result);
@@ -488,7 +501,7 @@ function PhotoDetail({ item, connection, match, link, gap, matching, onBack, pos
     }
     void load();
     return () => { mounted = false; };
-  }, [connection, record.id, revision]);
+  }, [connection, record.id, record.capture_kind, revision]);
 
   // A horizontal swipe on the photo moves to the neighboring capture. Raw touch events are used because
   // the surrounding vertical ScrollView keeps the responder for drags.
@@ -573,12 +586,15 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   hidden: { display: 'none' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 },
+  sessionHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 },
+  sessionAction: { width: 64 },
+  sessionHeading: { flex: 1, minWidth: 0, alignItems: 'center' },
+  sessionTimestamp: { ...type.title, ...type.number, alignSelf: 'stretch', textAlign: 'center', fontSize: 17, lineHeight: 22 },
   title: { ...type.title, ...type.number },
-  meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
+  saveStatus: { textAlign: 'right', marginBottom: 8 },
   note: type.note,
-  boardId: { ...type.note, flexShrink: 1, textAlign: 'right' },
   value: { ...type.label, ...type.number },
-  mapPanel: { ...ui.card, position: 'relative', flex: 1.2, minHeight: 162, overflow: 'hidden' },
+  mapPanel: { ...ui.card, position: 'relative', flex: 1, minHeight: 150, overflow: 'hidden' },
   fitButton: { position: 'absolute', top: 8, right: 8 },
   timelineHeader: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginTop: 5 },
   timelineTitle: { ...type.label, flexShrink: 1 },

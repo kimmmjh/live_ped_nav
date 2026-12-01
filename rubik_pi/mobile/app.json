@@ -66,18 +66,10 @@
             "extraMavenRepos": [
               "https://repository.map.naver.com/archive/maven"
             ]
-          },
-          "ios": {
-            "extraPods": [
-              {
-                "name": "NMSSH",
-                "version": "~> 2.3",
-                "modular_headers": true
-              }
-            ]
           }
         }
       ],
+      "./modules/board-ssh/with-board-ssh",
       [
         "expo-location",
         {

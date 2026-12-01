@@ -6,20 +6,20 @@ import { getSavedFieldTestSessions } from './fieldTestStorage';
 import { ActionButton } from './ActionButton';
 import { color, radius, type, ui } from './uiTheme';
 
-type Source = 'board' | 'phone';
-const sourceLabels = { board: '보드 기록', phone: '휴대폰 저장' };
+type Source = 'normal' | 'test' | 'phone';
+const sourceLabels = { normal: '일반 촬영', test: '테스트 촬영', phone: '휴대폰 저장' };
 const sessionTime = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 const endTime = new Intl.DateTimeFormat('ko-KR', { timeStyle: 'medium' });
 
 export function FieldTestRecords({ connection }: { connection: BoardConnection | null }) {
-  const [source, setSource] = useState<Source>(connection ? 'board' : 'phone');
+  const [source, setSource] = useState<Source>(connection ? 'normal' : 'phone');
   const [session, setSession] = useState<FieldTestSession | null>(null);
   const [updated, setUpdated] = useState(0);
   return <View style={styles.screen}>
-    {session ? <FieldTestSessionView session={session} connection={source === 'board' ? connection : null}
+    {session ? <FieldTestSessionView session={session} connection={source === 'phone' ? null : connection}
       onBack={() => { setSession(null); setUpdated(value => value + 1); }} /> : <>
       <View style={styles.tabs}>
-        {(['board', 'phone'] as const).map(value =>
+        {(['normal', 'test', 'phone'] as const).map(value =>
           <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: value === source }}
             style={({ pressed }) => [styles.tab, source === value && styles.tabActive, pressed && ui.pressed]} onPress={() => setSource(value)}>
             <Text style={[styles.tabText, source === value && styles.activeText]}>{sourceLabels[value]}</Text>
@@ -46,11 +46,11 @@ function SessionList({ source, connection, onOpen }: {
     setError(null);
     try {
       const page: FieldTestSessionPage = source === 'phone' ? await getSavedFieldTestSessions(before)
-        : connection ? await getFieldTestSessions(connection, before) : { sessions: [], next_before: null };
+        : connection ? await getFieldTestSessions(connection, before, source) : { sessions: [], next_before: null };
       setSessions(previous => before === null ? page.sessions : [...previous, ...page.sessions]);
       setNext(page.next_before);
     } catch (failure) {
-      setError(source === 'board' && failure instanceof Error ? failure.message : '저장한 세션을 불러오지 못했습니다.');
+      setError(failure instanceof Error ? failure.message : '저장한 세션을 불러오지 못했습니다.');
     } finally {
       busy.current = false;
       setLoading(false);
@@ -68,7 +68,8 @@ function SessionList({ source, connection, onOpen }: {
       style={({ pressed }) => [styles.session, pressed && ui.pressed]}>
       <View style={styles.info}>
         <Text style={styles.date}>{sessionTime.format(item.first_captured_at_ms)}</Text>
-        <Text style={styles.note}>~{endTime.format(item.last_captured_at_ms)} · {item.board_id}</Text>
+        <Text style={styles.note}>~{endTime.format(item.last_captured_at_ms)} · {item.board_id}
+          {source === 'phone' ? ` · ${sourceLabels[item.capture_kind ?? 'test']}` : ''}</Text>
       </View>
       <View style={styles.counts}>
         <Text style={styles.count}>{item.photo_count}장</Text>
@@ -77,7 +78,7 @@ function SessionList({ source, connection, onOpen }: {
     </Pressable>}
     ListEmptyComponent={loading || error ? undefined : <Text style={styles.empty}>
       {source === 'phone' ? '휴대폰에 저장한 촬영 세션이 없어요.'
-        : connection ? '보드에 저장된 테스트 촬영이 없어요.' : '현장 촬영 화면에서 보드를 연결해 주세요.'}
+        : connection ? `보드에 저장된 ${sourceLabels[source]}이 없어요.` : '현장 촬영 화면에서 보드를 연결해 주세요.'}
     </Text>}
     ListFooterComponent={<View style={styles.footer}>
       {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}

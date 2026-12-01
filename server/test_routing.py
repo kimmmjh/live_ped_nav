@@ -5,7 +5,8 @@ from pathlib import Path
 import tempfile
 import unittest
 from scripts.build_walk_network import build
-from server.routing import RouteService, WalkingGraph, RouteError, slice_line
+import sqlite3
+from server.routing import RouteService, WalkingGraph, RouteError, check_road_database, slice_line
 from server.signals import make_handler
 
 
@@ -30,6 +31,22 @@ class RoutingTests(unittest.TestCase):
         source.write_text(json.dumps({'features': features}))
         build(source, self.path)
         self.graph = WalkingGraph(self.path)
+
+    def test_startup_check_rejects_candidates_without_edge_projection(self):
+        check_road_database(self.path)
+        with sqlite3.connect(self.path) as db:
+            db.execute('CREATE TABLE crosswalk_road_candidates (facility_id TEXT, road_id INTEGER, rank INTEGER, '
+                       'distance_m REAL, fraction REAL)')
+        db.close()
+        with self.assertRaisesRegex(ValueError, 'projected_latitude, projected_longitude, status'):
+            check_road_database(self.path)
+        with sqlite3.connect(self.path) as db:
+            for column in ('projected_longitude REAL', 'projected_latitude REAL', 'status TEXT'):
+                db.execute(f'ALTER TABLE crosswalk_road_candidates ADD COLUMN {column}')
+        db.close()
+        check_road_database(self.path)
+        with self.assertRaises(FileNotFoundError):
+            check_road_database(self.path.with_name('missing.db'))
 
     def test_shortest_route_and_reverse_geometry(self):
         result = self.graph.route(self.a, self.c)
