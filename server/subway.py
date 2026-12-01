@@ -9,7 +9,7 @@ import requests
 
 SEOUL = timezone(timedelta(hours=9))
 URL = 'http://swopenapi.seoul.go.kr/api/subway'
-ALIASES = {'공릉': '공릉(서울산업대입구)', '남한산성입구': '남한산성입구(성남법원, 검찰청)',
+ALIASES = {'대흥': '대흥(서강대앞)', '공릉': '공릉(서울산업대입구)', '남한산성입구': '남한산성입구(성남법원, 검찰청)',
            '대모산입구': '대모산', '천호': '천호(풍납토성)', '몽촌토성': '몽촌토성(평화의문)',
            '응암': '응암순환(상선)'}
 LINES = {str(1000+n): f'{n}호선' for n in range(1, 10)}
