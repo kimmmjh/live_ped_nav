@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
+import { ensureWalkLocationAccess } from './currentLocation';
 import { usableFix, type Fix } from './walkingGuidance';
 
 export function useForegroundWalk(enabled = true) {
@@ -31,21 +32,46 @@ export function useForegroundWalk(enabled = true) {
     };
     // iOS chooses sensor cadence; publish the latest real fix once each second.
     // Never manufacture new timestamps when the sensor has not produced a fix.
-    const timer = setInterval(publish, 1000);
+    let lastWatchFixAt = 0;
+    let lastWatchTimestamp = -Infinity;
+    let polling = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const options = { accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: false, timeInterval: 1000, distanceInterval: 0 };
+
+    function accept(location: Location.LocationObject, fromWatch: boolean) {
+      const fix: Fix = { ...location.coords, timestamp: location.timestamp };
+      const now = Date.now();
+      if (!active || !usableFix(fix, now)) return;
+      if (fromWatch && fix.timestamp > lastWatchTimestamp) {
+        lastWatchTimestamp = fix.timestamp;
+        lastWatchFixAt = now;
+      }
+      if (!pending || fix.timestamp > pending.timestamp) pending = fix;
+      if (lastTimestamp === -Infinity) publish();
+    }
+
+    function tick() {
+      publish();
+      if (Platform.OS !== 'android' || polling || Date.now() - lastWatchFixAt < 5000) return;
+      polling = true;
+      void Location.getCurrentPositionAsync(options)
+        .then(location => accept(location, false), () => undefined)
+        .finally(() => { polling = false; });
+    }
+
     async function start() {
       try {
-        const permission = await Location.requestForegroundPermissionsAsync();
+        await ensureWalkLocationAccess();
         if (!active) return;
-        if (!permission.granted) { setError('위치 권한이 필요합니다. 설정에서 위치 접근을 허용해 주세요.'); return; }
-        if (!await Location.hasServicesEnabledAsync()) { if (active) setError('휴대폰 위치 서비스를 켜 주세요.'); return; }
-        watcher = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, timeInterval: 1000, distanceInterval: 0 }, location => {
-          if (!active) return;
-          const fix: Fix = { ...location.coords, timestamp: location.timestamp };
-          if (usableFix(fix, Date.now()) && (!pending || fix.timestamp > pending.timestamp)) pending = fix;
-          if (lastTimestamp === -Infinity) publish();
-        }, () => { if (active) setError('현재 위치를 읽지 못했습니다. 안내를 종료한 뒤 다시 시작해 주세요.'); });
+        lastWatchFixAt = Date.now();
+        timer = setInterval(tick, 1000);
+        watcher = await Location.watchPositionAsync(options, location => accept(location, true), () => {
+          if (active && Platform.OS !== 'android') setError('현재 위치를 읽지 못했습니다. 안내를 종료한 뒤 다시 시작해 주세요.');
+        });
         if (!active) watcher.remove();
-      } catch { if (active) setError('위치 추적을 시작하지 못했습니다. 권한과 위치 서비스를 확인해 주세요.'); }
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : '위치 추적을 시작하지 못했습니다.');
+      }
     }
     void start();
     return () => { active = false; clearInterval(timer); watcher?.remove(); };
