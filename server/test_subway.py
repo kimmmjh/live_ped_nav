@@ -33,3 +33,15 @@ class SubwayTests(unittest.TestCase):
         self.assertEqual(group['arrivals'], [])
         self.assertEqual(group['estimated_arrival'], stamp+240)
         self.assertEqual(group['message'], '2개 역 전 · 선정릉')
+
+    def test_station_lookup_names(self):
+        from server.subway import station_names
+        for title, expected in {
+            '대흥': ('대흥(서강대앞)',), '안암': ('안암(고대병원앞)',),
+            '남한산성입구(성남법원, 검찰청)': ('남한산성입구(성남법원,검찰청)',),
+            '대모산입구': ('대모산입구',), '이수': ('총신대입구(이수)',),
+            '서울': ('서울', '서울역'), '올림픽공원': ('올림픽공원', '올림픽공원(한국체대)'),
+            '신촌': ('신촌',), '신촌(경의중앙선)': ('신촌(경의중앙선)',),
+        }.items():
+            with self.subTest(title=title):
+                self.assertEqual(station_names(title), expected)

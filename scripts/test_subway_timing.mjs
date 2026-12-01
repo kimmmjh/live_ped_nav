@@ -12,3 +12,5 @@ assert.equal(subwayEstimate(trains, now, 1000, 1).wait, null);
 assert.equal(subwayEstimate(trains, now, 0, null, 50).wait, 130);
 assert.equal(subwayEstimate(trains, now, null, null).wait, null);
 console.log('Station detection, boarding direction ETA, missed trains and platform access passed.');
+assert.equal(stationFromPlace('신촌역 경의중앙선'), '신촌(경의중앙선)');
+assert.equal(stationFromPlace('신촌역 2호선'), '신촌');

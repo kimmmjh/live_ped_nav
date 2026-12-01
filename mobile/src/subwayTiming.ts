@@ -3,7 +3,9 @@ export type SubwayDirection = {id: string; label: string; arrivals: number[]; es
 export function stationFromPlace(title: string) {
   // Search titles include the line or exit, e.g. "강남구청역 7호선".
   const match = title.trim().match(/^(.+?)역(?:\([^)]*\))?(?:\s*(?:(?:\d+호선|[가-힣]+선|공항철도|GTX-[A-Z])|(?:\d+(?:-\d+)?번\s*출구))(?:\s.*)?)?$/i);
-  return match?.[1].trim() || null;
+  const station = match?.[1].trim();
+  if (station === '신촌' && title.includes('경의중앙선')) return '신촌(경의중앙선)';
+  return station || null;
 }
 
 export const platformSeconds = 120;
