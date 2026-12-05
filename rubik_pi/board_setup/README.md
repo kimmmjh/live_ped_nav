@@ -4,12 +4,14 @@
 
 ## 설치 묶음 만들기 (PC)
 
-`live_ped_nav` 폴더에서 실행한다. 보드 코드는 `Rubik_Pi_3/src/field_capture`, 런타임은 동작 중인 보드에서 복사한 `onnxruntime-qnn-1.23.0` 폴더를 쓴다.
+`live_ped_nav` 폴더에서 실행한다. 보드 코드는 [`rubik_pi/board_local_code`](../board_local_code/README.md), 런타임은 동작 중인 보드에서 복사한 `onnxruntime-qnn-1.23.0` 폴더를 쓴다.
 
 ```powershell
-python rubik_pi/board_setup/build_setup_bundle.py --board-code ../Rubik_Pi_3 `
-  --runtime ../Rubik_Pi_3/runtime/board_runtime/onnxruntime-qnn-1.23.0 --output ../output
+python rubik_pi/board_setup/build_setup_bundle.py `
+  --runtime ../Rubik_Pi_3/runtime/board_runtime/onnxruntime-qnn-1.23.0 --output ../output --app rubik_pi/mobile
 ```
+
+`--app`을 붙이면 관리자 앱의 설치 묶음(`assets/board-setup/rubik-field-setup.bin`, `src/boardSetupBundle.ts`)도 함께 바뀐다.
 
 결과는 `output/rubik-field-setup-YYYYMMDD.tar.gz`(약 19MB)와 `.sha256`이다. 런타임 폴더가 없으면 동작 중인 보드에서 가져온다.
 

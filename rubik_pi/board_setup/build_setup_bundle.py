@@ -2,8 +2,8 @@
 
 Run on the PC from live_ped_nav:
   python rubik_pi/board_setup/build_setup_bundle.py \
-      --board-code ../Rubik_Pi_3 --runtime ../Rubik_Pi_3/runtime/board_runtime/onnxruntime-qnn-1.23.0 \
-      --output ../output
+      --runtime ../Rubik_Pi_3/runtime/board_runtime/onnxruntime-qnn-1.23.0 --output ../output
+The board code comes from rubik_pi/board_local_code unless --board-code points elsewhere.
 Copy the resulting rubik-field-setup-YYYYMMDD.tar.gz to the board, unpack it and run sudo ./install.sh.
 """
 import argparse
@@ -44,7 +44,8 @@ def add(tar, arcname, data, mode=0o644):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--board-code", type=Path, required=True, help="Rubik_Pi_3 folder with src/field_capture and configs")
+    parser.add_argument("--board-code", type=Path, default=HERE.parent / "board_local_code",
+                        help="folder with src/field_capture and configs (default: rubik_pi/board_local_code)")
     parser.add_argument("--runtime", type=Path, required=True, help="onnxruntime-qnn-1.23.0 folder copied from a working board")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--name", default=f"rubik-field-setup-{date.today():%Y%m%d}")

@@ -1,0 +1,26 @@
+[Unit]
+Description=RUBIK Pi field camera and observation service
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+SupplementaryGroups=video
+StateDirectory=rubik-field-capture
+StateDirectoryMode=0700
+WorkingDirectory=/opt/rubik-field-capture
+Environment=RUBIK_FIELD_BOARD_ID=rubik-01 RUBIK_FIELD_DEVICE=/dev/video0 RUBIK_FIELD_CAMERA_YAW_DEG=90 RUBIK_FIELD_EXTRA_ARGS=
+EnvironmentFile=/etc/rubik-field-capture.env
+ExecStart=/usr/bin/python3 -B -m src.field_capture.board --board-id ${RUBIK_FIELD_BOARD_ID} --device ${RUBIK_FIELD_DEVICE} --camera-yaw-deg ${RUBIK_FIELD_CAMERA_YAW_DEG} --database /var/lib/rubik-field-capture/outbox.sqlite3 $RUBIK_FIELD_EXTRA_ARGS
+Restart=on-failure
+RestartSec=3s
+KillSignal=SIGINT
+TimeoutStopSec=12s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
