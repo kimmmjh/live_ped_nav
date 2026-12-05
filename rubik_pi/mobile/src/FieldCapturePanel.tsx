@@ -277,14 +277,14 @@ function BoardSetupGuide() {
       <Text style={styles.note}>보드에 Ubuntu 24.04를 설치하고 인터넷(작업실 Wi-Fi 또는 이더넷)에 연결하세요. 원격으로 쓸 보드는 Tailscale에도 로그인하세요. C922 카메라를 USB-A에 연결합니다.</Text>
       <Text style={styles.label}>2. 설치 묶음 만들기 (PC)</Text>
       <Text style={styles.note}>팀에서 받은 rubik-field-setup-날짜.tar.gz가 있으면 건너뛰어도 돼요. 없으면 live_ped_nav 폴더에서 실행하세요.</Text>
-      <Text selectable style={styles.command}>{'python rubik_pi/board_setup/build_setup_bundle.py --board-code ../Rubik_Pi_3 --runtime ../Rubik_Pi_3/runtime/board_runtime/onnxruntime-qnn-1.23.0 --output ../output'}</Text>
+      <Text selectable style={styles.command}>{'python rubik_pi/board_setup/build_setup_bundle.py --runtime ../Rubik_Pi_3/runtime/board_runtime/onnxruntime-qnn-1.23.0 --output ../output'}</Text>
       <Text style={styles.label}>3. 보드로 복사하고 설치</Text>
       <Text style={styles.note}>PC에서 보드로 복사한 뒤 보드 터미널(SSH)에서 실행하세요. 날짜와 보드 이름은 바꿔 입력합니다.</Text>
       <Text selectable style={styles.command}>{'scp rubik-field-setup-20261127.tar.gz ubuntu@보드주소:'}</Text>
       <Text selectable style={styles.command}>{'tar -xzf rubik-field-setup-20261127.tar.gz\ncd rubik-field-setup-20261127\nsudo ./install.sh --check\nsudo ./install.sh --board-id rubik-02'}</Text>
       <Text style={styles.note}>스크립트가 Qualcomm 런타임과 Python 패키지를 설치하고 서비스를 등록합니다. 휴대폰 핫스팟을 함께 등록하려면 --hotspot 뒤에 핫스팟 이름을 붙이세요. 다시 실행하면 코드만 갱신하고 연결 키는 유지해요.</Text>
       <Text style={styles.label}>4. 앱에서 연결</Text>
-      <Text style={styles.note}>마지막에 표시된 보드 주소와 연결 키를 위에 입력하세요. 앱이 내장 모델을 보내면 보드가 약 10분간 설치해요. 이 동안 보드 응답이 잠시 멈출 수 있으니 화면을 열어 두고 기다리세요.</Text>
+      <Text style={styles.note}>마지막에 표시된 보드 주소와 연결 키를 위에 입력하세요. 앱이 내장 모델을 보내면 보드가 파일을 검사하고 시험 실행한 뒤 설치를 마쳐요. 전송이 끝날 때까지 화면을 열어 두고 기다리세요.</Text>
     </>}
   </View>;
 }

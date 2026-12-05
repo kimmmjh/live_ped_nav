@@ -1,15 +1,10 @@
 import { Asset } from 'expo-asset';
 import { createUploadTask, FileSystemSessionType, FileSystemUploadType } from 'expo-file-system/legacy';
-import modelPart1 from '../assets/field-models/quarter-fast-20261126-part1.bin';
-import modelPart2 from '../assets/field-models/quarter-fast-20261126-part2.bin';
 import { preparePhoneModel, type BoardConnection, type PhoneModelStatus } from './fieldCapture';
+import { modelParts, phoneModelBundle } from './phoneModelBundle';
 
-// Must match BUNDLE_ID and PARTS in Rubik_Pi_3/src/field_capture/phone_models.py.
-export const phoneModelBundle = 'sidewalk_quarter_fast_20261126';
-const modelParts = [
-  { part: 1, size: 67108864, module: modelPart1 },
-  { part: 2, size: 9023405, module: modelPart2 },
-];
+// The bundle id and parts come from rubik_pi/board_setup/build_model_bundle.py.
+export { phoneModelBundle };
 export const modelBytes = modelParts.reduce((sum, item) => sum + item.size, 0);
 
 /** Shows a model version or bundle id by the update date it carries, e.g. "2026. 11. 25."; other names pass through. */
@@ -25,7 +20,7 @@ export const modelErrors: Record<string, string> = {
   model_storage_full: '보드의 저장 공간이 부족합니다.',
   model_write_failed: '보드에 파일을 저장하지 못했습니다. 보드 저장소와 서비스 로그를 확인해 주세요.',
   model_part_hash_mismatch: '전송한 모델의 파일 검증에 실패했습니다. 다시 시도해 주세요.',
-  model_prepare_failed: '보드에서 모델을 실행할 수 없습니다. QNN 설정과 서비스 로그를 확인해 주세요.',
+  model_prepare_failed: '보드에서 모델을 실행할 수 없습니다. 보드 코드가 이 모델을 지원하는지와 서비스 로그를 확인해 주세요.',
   phone_model_version_mismatch: '보드와 앱에 설정된 모델 버전이 다릅니다.',
   unauthorized: '보드 연결 키를 확인해 주세요.',
 };
