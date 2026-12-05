@@ -21,10 +21,10 @@ export function usePaceNotice({cycles,crossings,responses,counts,along,fix,now,e
   }
   const [held,setHeld]=useState<HeldPaceNotice|null>(null);
   const key=enabled&&c&&predicted?.status!=='red'?c.key:null;
-  const visible=holdPaceNotice(held,key,advice?{arrivalOnly:advice.arrivalOnly}:null,now);
+  const visible=holdPaceNotice(held,key,advice!==null,now);
   if(visible!==held) setHeld(visible);
   if(!visible) return null;
   return <View accessibilityLiveRegion="polite" style={{marginTop:10,padding:12,borderRadius:12,backgroundColor:'#fef3c7'}}>
-    <Text style={{fontWeight:'700',color:'#92400e'}}>{visible.arrivalOnly?'조금 빠르게 걸으면 녹색 신호가 끝나기 전에 도착할 것으로 예상돼요':'조금 빠르게 걸으면 이번 신호에 맞출 것으로 예상돼요'}</Text>
+    <Text style={{fontWeight:'700',color:'#92400e'}}>조금 빠르게 걸으면 이번 신호에 맞출 것으로 예상돼요</Text>
   </View>;
 }

@@ -7,6 +7,8 @@ import { emptyWalkLayer, loadWalkLayer } from "./src/walkNetwork";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 import { visibleIntersections, allIntersections, type Intersection } from "./src/intersections";
 import type { MapCrossingSignal } from "./src/mapCrossingSignals";
+import { TestRoadClosurePicker, type TestClosure } from "./src/TestRoadClosurePicker";
+import { BlockedRoadMarkers } from "./src/BlockedRoadMarkers";
 import { TestCrosswalkPoints } from "./src/TestCrosswalkPoints";
 import { SignalPanel } from "./src/SignalPanel";
 import { MapSettings } from "./src/MapSettings";
@@ -107,7 +109,9 @@ function WalkMap() {
   const [selected, setSelected] = useState<Intersection | null>(null);
   const [mapSignalLayer,setMapSignalLayer]=useState<{id:string;lines:MapCrossingSignal[]}|null>(null);
   const [mapCrossingKey,setMapCrossingKey]=useState<string|null>(null);
-  const { routes, notes: routeNotes, requestKey, error: routeError, loading: routeLoading, retry } = useWalkingRoute(submittedEndpoints?.origin ?? null, submittedEndpoints?.destination ?? null, preferences);
+  const [closures, setClosures] = useState<TestClosure[]>([]);
+  const testBlocked = closures.map(c => c.id).join(',');
+  const { routes, notes: routeNotes, requestKey, error: routeError, loading: routeLoading, retry } = useWalkingRoute(submittedEndpoints?.origin ?? null, submittedEndpoints?.destination ?? null, preferences, testBlocked);
   const [routeChoice, setRouteChoice] = useState({ key: "", index: 0 });
   const routeIndex = routeChoice.key === requestKey ? Math.min(routeChoice.index, (routes?.length ?? 1) - 1) : 0;
   const previewRoute = routes?.[routeIndex];
@@ -133,7 +137,7 @@ function WalkMap() {
   const traveled = useMemo(() => guiding && route ? completedRoute(route.coordinates,position?.key===guideKey?position.along:null)
     .map(([longitude,latitude])=>({latitude,longitude})) : [],[guiding,route,position,guideKey]);
   const rawCrossings = useMemo(() => routeCrossings(route, allIntersections).filter(c => c.hasSignal === true), [route]);
-  const choiceResult=useCrossingChoices(route);
+  const choiceResult=useCrossingChoices(route, testBlocked);
   const collectionCrossings=useMemo(()=>[...rawCrossings,...(choiceResult?.choices??[]).flatMap(choice=>choiceCrossings(choice,allIntersections).flat().map(c=>({...c,along:choice.start_m+c.along,endAlong:choice.end_m})))],[rawCrossings,choiceResult]);
   const {responses:crossingResponses,updatePollingIds}=useRouteCrossingSignals(collectionCrossings,guideKey);
   const crossingCounts = useCrossingCounts(collectionCrossings);
@@ -225,6 +229,12 @@ function WalkMap() {
         logoAlign="TopRight"
         logoMargin={{ top: guiding ? 160 : 108, right: 12 }}
       >
+        {testModeEnabled && closures.map(c => <NaverMapMarkerOverlay key={`test-block-${c.id}`} latitude={c.point[1]} longitude={c.point[0]}
+          width={26} height={34} zIndex={500} tintColor="#dc2626" caption={{text:"테스트 차단",textSize:11}}
+          onTap={() => Alert.alert("테스트 차단 해제", "이 보행로를 다시 경로에 포함할까요?", [
+            {text:"취소",style:"cancel"}, {text:"해제",onPress:()=>setClosures(current=>current.filter(item=>item.id!==c.id))}
+          ])} />)}
+        <BlockedRoadMarkers region={region} />
         {testModeEnabled&&<TestCrosswalkPoints region={region}/> }
         {(showWalkways || selected) && walkLines.map(line => <NaverMapPolylineOverlay key={`walk-${line.id}`}
           coords={line.coords} width={2} color="#2563eb" />)}
@@ -272,6 +282,11 @@ function WalkMap() {
         {destination && <NaverMapMarkerOverlay latitude={destination.latitude} longitude={destination.longitude}
           tintColor="#dc2626" caption={{ text: "도착", textSize: 14 }} />}
       </NaverMapView>
+      {testModeEnabled && !guiding && route && !settingsOpen && !searchOpen && !selected && !selectedCrossing &&
+        <TestRoadClosurePicker key={guideKey} route={route} map={map} onBlock={closure => {
+          if (closures.length >= 100) { Alert.alert("테스트 차단은 최대 100개까지 추가할 수 있어요."); return; }
+          setClosures(current => current.some(item => item.id === closure.id) ? current : [...current,closure]);
+        }} />}
       {!guiding && <Pressable accessibilityRole="button" accessibilityLabel="설정 열기" style={styles.settingsButton}
         onPress={() => { Keyboard.dismiss(); setSettingsOpen(true); }}>
         <Text style={styles.settingsLabel}>설정</Text>
@@ -333,7 +348,7 @@ function WalkMap() {
             setSelected(null); setCrossingSelection(null); setActiveGuide(null); setPosition(null);
           }
         }} />}
-      {guiding && route && submittedEndpoints && <WalkingGuide preferences={preferences} key={`${guideKey}:${testing}`} choices={choiceResult?.choices??[]} collectionCrossings={collectionCrossings} choiceError={choiceResult?.error} signalCycles={signalCycles} testing={testing} testModeEnabled={testModeEnabled} picking={picking} placed={testPoint}
+      {guiding && route && submittedEndpoints && <WalkingGuide testBlocked={testBlocked} preferences={preferences} key={`${guideKey}:${testing}`} choices={choiceResult?.choices??[]} collectionCrossings={collectionCrossings} choiceError={choiceResult?.error} signalCycles={signalCycles} testing={testing} testModeEnabled={testModeEnabled} picking={picking} placed={testPoint}
         onPicking={value=>{setPicking(value);if(value){followRef.current=false;setFollowing(false);}}}
         onTesting={value=>{setNavigationRoute(null);setTesting(value && testModeEnabled);setPicking(false);setTestPoint(null);setPosition(null);followRef.current=true;setFollowing(true);}} route={route} destination={submittedEndpoints.destination}
         strategy={previewRoute?.recommended?"recommended":previewRoute?.strategies?.[0]} crossings={crossings} responses={crossingResponses} counts={crossingCounts}
@@ -362,6 +377,7 @@ function WalkMap() {
       {settingsOpen && <MapSettings preferences={preferences} onChangePreferences={updatePreferences} preferencesError={preferencesError} testModeEnabled={testModeEnabled} onChangeTestMode={value=>{
         setTestModeEnabled(value);
         if(!value){
+          setClosures([]);
           setTesting(false);setPicking(false);setTestPoint(null);
           if(testing){setNavigationRoute(null);setPosition(null);}
         }

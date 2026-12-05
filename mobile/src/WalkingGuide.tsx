@@ -20,8 +20,8 @@ import { useSimulatedWalk } from './useSimulatedWalk';
 import { type SignalCycle } from './signalCycles';
 import { useNavigationReroute } from './useNavigationReroute';
 
-export function WalkingGuide({ preferences, route, destination, strategy, crossings, responses, counts, following, hidden, onStop, onPosition, onRoute, onFollow, onOverview, choices, collectionCrossings, choiceError, signalCycles, testModeEnabled, testing, onTesting, picking, onPicking, placed }: {
-  preferences:RoutePreferences; choices:CrossingChoice[]; collectionCrossings:RouteCrossing[]; choiceError?:string;
+export function WalkingGuide({ preferences, testBlocked, route, destination, strategy, crossings, responses, counts, following, hidden, onStop, onPosition, onRoute, onFollow, onOverview, choices, collectionCrossings, choiceError, signalCycles, testModeEnabled, testing, onTesting, picking, onPicking, placed }: {
+  preferences:RoutePreferences; testBlocked:string; choices:CrossingChoice[]; collectionCrossings:RouteCrossing[]; choiceError?:string;
   signalCycles:Record<string,SignalCycle>; testModeEnabled:boolean; testing:boolean; onTesting:(value:boolean)=>void; picking:boolean; onPicking:(value:boolean)=>void; placed:{point:Coord;id:number}|null;
   route: WalkingRoute; destination: Place; strategy?: string; crossings: RouteCrossing[];
   responses: Record<string,CrossingResponse>; counts: Record<string,number>; following: boolean; hidden: boolean;
@@ -42,7 +42,7 @@ export function WalkingGuide({ preferences, route, destination, strategy, crossi
     setTestContext({revision:simulation.revision,point:placed?.id});setAtStation(null);setCursor(null);
   }
   const arrivalSamples=useRef({timestamp:0,count:0});
-  const {reroute,loading:rerouting,error:rerouteError}=useNavigationReroute(foreground&&!arrived,destination,strategy,onRoute,preferences);
+  const {reroute,loading:rerouting,error:rerouteError}=useNavigationReroute(foreground&&!arrived,destination,strategy,onRoute,preferences,testBlocked);
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(timer);},[]);
   useEffect(()=>{arrivalSamples.current={timestamp:0,count:0};},[route,simulation.revision,placed?.id]);
   const fix=samples.at(-1)??null;

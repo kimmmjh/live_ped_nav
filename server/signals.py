@@ -1,4 +1,5 @@
 """Local mobile signal proxy. Run from repository root: python -m server.signals."""
+from contextlib import closing
 import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -15,8 +16,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 from server.subway import SubwayService
 from server.places import PlaceService
+from server.remote_walkability import RemoteWalkability
 from server.routing import DEFAULT_DB, RouteService, check_road_database
-from server.walkability import WalkabilityError, WalkabilityStore, valid_secret
+from server.walkability import WalkabilityError, WalkabilityStore, network_sha256, valid_secret
 from server.walkability_match import seoul_exclusion_links
 
 from dotenv import load_dotenv
@@ -140,7 +142,9 @@ class SignalService:
         return {'ok': True, 'mock': self.mock, 'api_calls': calls, 'api_calls_day': day.isoformat()}
 
 
-def make_handler(service, places=None, routing=None, subway=None, *, walkability=None, upload_token=None, read_proxy_token=None):
+def make_handler(service, places=None, routing=None, subway=None, *, walkability=None, snapshot_source=None, upload_token=None, read_proxy_token=None):
+    snapshot_source = snapshot_source if snapshot_source is not None else walkability
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
 
@@ -218,14 +222,14 @@ def make_handler(service, places=None, routing=None, subway=None, *, walkability
                 return 503, {'error': 'walkability_unavailable'}
 
         def walkability_snapshot_request(self):
-            if walkability is None:
+            if snapshot_source is None:
                 self.reply(404, {'error': 'walkability_unsupported'})
                 return
             if not self.permits(read_proxy_token):
                 self.reply(401, {'error': 'read_auth_required'})
                 return
             try:
-                document = walkability.snapshot_document()
+                document = snapshot_source.snapshot_document()
             except (OSError, sqlite3.Error, ValueError):
                 self.reply(503, {'error': 'walkability_unavailable'})
                 return
@@ -320,6 +324,19 @@ def main():
             walkability = WalkabilityStore(args.walkability_db, args.road_db, excluded_links=excluded_links)
         except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as error:
             parser.error(f'Cannot open the walkability inventories or database: {error}')
+    snapshot_source = walkability
+    remote_url = os.getenv('RUBIK_WALKABILITY_SNAPSHOT_URL')
+    if remote_url:
+        if walkability is not None:
+            parser.error('Choose either --walkability-db or RUBIK_WALKABILITY_SNAPSHOT_URL')
+        remote_token = os.getenv('RUBIK_WALKABILITY_UPSTREAM_TOKEN')
+        if not valid_secret(remote_token) or not valid_secret(read_proxy_token):
+            parser.error('Configure RUBIK_WALKABILITY_UPSTREAM_TOKEN and RUBIK_WALKABILITY_READ_PROXY_TOKEN')
+        try:
+            with closing(sqlite3.connect(f'{args.road_db.resolve().as_uri()}?mode=ro', uri=True)) as network:
+                snapshot_source = RemoteWalkability(remote_url, remote_token, network_sha256(network))
+        except (ValueError, sqlite3.Error) as error:
+            parser.error(str(error))
     catalog = json.loads((ROOT / 'mobile/assets/intersections.json').read_text(encoding='utf-8'))
     client = Client(key, None)
     service = SignalService(client, [row['id'] for row in catalog['locations']], mock=args.mock,
@@ -327,9 +344,9 @@ def main():
     places = PlaceService(os.getenv('NAVER_SEARCH_CLIENT_ID'), os.getenv('NAVER_SEARCH_CLIENT_SECRET'))
     subway = None if args.mock else SubwayService(os.getenv('SEOUL_SUBWAY_API_KEY'))
     server = ThreadingHTTPServer((args.host, args.port), make_handler(
-        service, None if args.mock else places, RouteService(args.road_db, walkability), subway,
-        walkability=walkability, upload_token=upload_token if walkability else None,
-        read_proxy_token=read_proxy_token if walkability else None))
+        service, None if args.mock else places, RouteService(args.road_db, snapshot_source), subway,
+        walkability=walkability, snapshot_source=snapshot_source, upload_token=upload_token if walkability else None,
+        read_proxy_token=read_proxy_token if snapshot_source else None))
     print(f'Signal proxy http://{args.host}:{server.server_port} (mock={args.mock})', flush=True)
     try:
         server.serve_forever()

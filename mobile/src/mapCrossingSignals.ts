@@ -1,5 +1,5 @@
 import { crossingDirection, type RouteCrossing } from './routeCrossings';
-import { observedPhase, displaySignal, isInvalidSignalData, type Evidence, type Snapshot } from './signalTiming';
+import { transitionColor, observedPhase, displaySignal, isInvalidSignalData, type Evidence, type Snapshot } from './signalTiming';
 export type MapCrossingSignal={crossing:RouteCrossing;status:string;remaining:number|null;invalid:boolean};
 export function mapCrossingSignals(crossings:RouteCrossing[],snapshot:{data:Snapshot;received:number}|null,evidence:Record<string,Evidence>,now:number,pending=false):MapCrossingSignal[] {
   return crossings.map(crossing=>{
@@ -11,7 +11,7 @@ export function mapCrossingSignals(crossings:RouteCrossing[],snapshot:{data:Snap
     const elapsed=Math.max(0,(now-snapshot.received)/1000);
     const usable=snapshot.data.fresh&&!invalid&&(signal.remaining_seconds!==null||
       (snapshot.data.data_age_seconds!==null&&snapshot.data.data_age_seconds+elapsed<=snapshot.data.max_age_seconds));
-    const shown=observedPhase(signal,snapshot.data,elapsed)??displaySignal(signal,usable,elapsed,invalid?undefined:evidence[signal.direction],now,pending);
+    const shown=observedPhase(signal,snapshot.data,elapsed)??transitionColor(signal,snapshot.data,snapshot.received,now)??displaySignal(signal,usable,elapsed,invalid?undefined:evidence[signal.direction],now,pending);
     return {crossing,...shown,invalid};
   });
 }

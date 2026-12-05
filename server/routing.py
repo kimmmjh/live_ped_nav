@@ -288,6 +288,17 @@ class WalkingGraph:
         return routes
 
 
+def parse_test_blocked_links(value):
+    if value == '':
+        return set()
+    if not isinstance(value, str):
+        raise ValueError('Invalid test link IDs')
+    ids = value.split(',')
+    if len(ids) > 100 or any(not (item.isascii() and item.isdecimal() and 0 < len(item) <= 15) for item in ids):
+        raise ValueError('Invalid test link IDs')
+    return set(map(int, ids))
+
+
 class RouteService:
     def __init__(self, path=DEFAULT_DB, walkability=None):
         from .elevation import TerrainTiles
@@ -304,6 +315,9 @@ class RouteService:
             from .crossing_options import crossing_options
             states = self.walkability.snapshot() if self.walkability is not None else {}
             blocked = {road_id for road_id, state in states.items() if state['status'] == 'blocked'}
+            if not isinstance(payload, dict):
+                raise ValueError('Invalid crossing request')
+            blocked.update(parse_test_blocked_links(payload.get('test_blocked', '')))
             choices=crossing_options(self.graph,payload,blocked=blocked)
             from .elevation import attach_profiles
             attach_profiles([choice['alternative'] for choice in choices],self.terrain)
@@ -319,6 +333,7 @@ class RouteService:
         preference_keys = ('slope', 'crossings', 'turns')
         has_preferences = any('prefer_' + key in params for key in preference_keys)
         try:
+            extra_blocked = parse_test_blocked_links(params.get('test_blocked', [''])[0])
             preferences = {key: params.get('prefer_' + key, ['normal'])[0] for key in preference_keys}
             if any(value not in ('low', 'normal', 'high') for value in preferences.values()):
                 raise ValueError('Invalid route preferences')
@@ -334,6 +349,7 @@ class RouteService:
                 self.graph = WalkingGraph(self.path)
             states = self.walkability.snapshot() if self.walkability is not None else {}
             blocked = {road_id for road_id, state in states.items() if state['status'] == 'blocked'}
+            blocked.update(extra_blocked)
             routes = self.graph.alternatives(values[:2], values[2:], terrain=self.terrain, preferences=preferences, blocked=blocked)
             if not has_preferences:
                 # Older clients label the first returned route as the shortest distance.

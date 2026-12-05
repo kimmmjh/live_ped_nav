@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { crossingDirection, directionNames, uniqueSignalMarkers, type RouteCrossing } from './routeCrossings';
 import { cycleSignal, cycleWait, presentedSignal, type SignalCycle } from './signalCycles';
-import { observedPhase, phaseText, isInvalidSignalData } from './signalTiming';
+import { pendingColor, transitionColor, observedPhase, phaseText, isInvalidSignalData } from './signalTiming';
 import { estimateWait } from './walkingGuidance';
 import { formatDistance } from './navigation';
 import type { CrossingResponse } from './useRouteCrossingSignals';
@@ -44,7 +44,10 @@ export function NavigationSignals({crossings,responses,counts,cycles,along,speed
         const usable=!!(response?.data&&!response.error&&response.data.fresh&&signal&&!isInvalidSignalData(signal,response.data)&&
           ['red','green'].includes(signal.status)&&remaining!==null&&remaining>0);
         const special=!predicted&&!response?.error&&signal&&response?.data?observedPhase(signal,response.data,elapsed):null;
-        const current=special??presentedSignal(cycle,response?.data,direction,response?.at??now,now,live);
+        const transition=live&&!response?.error&&signal&&response?.data?transitionColor(signal,response.data,response.at,now,response.pendingSince):null;
+        const waiting=live && direction && response?.pendingSince!==undefined && (!usable && (response.error || !signal || (response.data && isInvalidSignalData(signal,response.data))))
+          ? pendingColor(response.evidence?.[direction],now,response.pendingSince) : null;
+        const current=special??transition??waiting??presentedSignal(cycle,response?.data,direction,response?.at??now,now,live);
         const eta=speed!==null&&speed>=0.3?distance/speed:null;
         const realWait=live&&usable&&response?.data&&direction?estimateWait(response.data,direction,elapsed,distance,speed)?.wait:null;
         const greenWait=current?.status==='green'&&eta!==null&&current.remaining!==null&&eta<current.remaining?0:null;

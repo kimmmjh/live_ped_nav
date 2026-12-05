@@ -5,7 +5,7 @@ import { usableFix, type Fix } from './walkingGuidance';
 import type { Place } from './PlaceSearch';
 import type { WalkingRoute } from './useWalkingRoute';
 
-export function useNavigationReroute(enabled: boolean, destination: Place | null, strategy: string | undefined, onRoute: (route: WalkingRoute) => void, preferences: RoutePreferences) {
+export function useNavigationReroute(enabled: boolean, destination: Place | null, strategy: string | undefined, onRoute: (route: WalkingRoute) => void, preferences: RoutePreferences, testBlocked = '') {
   const [loading,setLoading]=useState(false), [error,setError]=useState<string|null>(null);
   const controller=useRef<AbortController|null>(null), generation=useRef(0), lastAttempt=useRef(0);
   const [context,setContext]=useState({enabled,destination});
@@ -28,7 +28,7 @@ export function useNavigationReroute(enabled: boolean, destination: Place | null
     controller.current=request;setLoading(true);setError(null);
     const timeout=setTimeout(()=>request.abort(),30000);
     try {
-      const {routes}=await fetchWalkingRoutes(fix,destination,request.signal,preferences);
+      const {routes}=await fetchWalkingRoutes(fix,destination,request.signal,preferences,testBlocked);
       if(current!==generation.current) return;
       const route=routes.find(route=>route.strategies?.includes(strategy as NonNullable<WalkingRoute['strategies']>[number])) ?? routes[0];
       onRoute(route);
@@ -38,6 +38,6 @@ export function useNavigationReroute(enabled: boolean, destination: Place | null
       clearTimeout(timeout);
       if(current===generation.current){controller.current=null;setLoading(false);}
     }
-  },[enabled,destination,strategy,onRoute,preferences]);
+  },[enabled,destination,strategy,onRoute,preferences,testBlocked]);
   return {reroute,loading,error};
 }

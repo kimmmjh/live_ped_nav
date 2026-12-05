@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { nextPollMs, type Snapshot } from './signalTiming';
+import { isInvalidSignalData, type Evidence, nextPollMs, type Snapshot } from './signalTiming';
 import type { RouteCrossing } from './routeCrossings';
 import { baseUrl, fetchSignalApi } from './signalApi';
-export type CrossingResponse = { data?: Snapshot; at: number; error?: string };
+export type CrossingResponse = { data?: Snapshot; at: number; pendingSince?: number; evidence?: Record<string,Evidence>; error?: string };
 
 // One serial queue, one response per intersection shared by all of its crossings.
 export function useRouteCrossingSignals(crossings: RouteCrossing[], session:string, enabled=true) {
@@ -39,6 +39,7 @@ export function useRouteCrossingSignals(crossings: RouteCrossing[], session:stri
       const at = Date.now();
       let delay = 10000, globalDelay = 1100;
       controller = new AbortController();
+      setResponses(previous => ({...previous, [id]: {...previous[id], at: previous[id]?.at ?? at, pendingSince: at}}));
       const timeout = setTimeout(() => controller.abort(), 25000);
       try {
         if (!baseUrl) throw new Error('신호 서버 주소를 설정해 주세요.');
@@ -54,12 +55,24 @@ export function useRouteCrossingSignals(crossings: RouteCrossing[], session:stri
         }
         if (data.id !== id || !Array.isArray(data.signals)) throw new Error('신호 응답 오류');
         delay = nextPollMs(data, Date.now() - at);
-        if (active) setResponses(previous => ({ ...previous, [id]: { data, at } }));
+        if (active) setResponses(previous => {
+          const evidence = {...previous[id]?.evidence};
+          for (const signal of (data as Snapshot).signals) {
+            if (data.fresh && !isInvalidSignalData(signal,data) && signal.remaining_seconds !== null &&
+                signal.remaining_seconds > 0 && ['red','green','permissive'].includes(signal.status)) {
+              evidence[signal.direction] = {status:signal.status, expires:at + signal.remaining_seconds * 1000};
+            } else if (signal.raw_state && ['stop-And-Remain','protected-Movement-Allowed','permissive-Movement-Allowed'].includes(signal.raw_state) &&
+                signal.remaining_seconds === null && data.fresh) {
+              delete evidence[signal.direction];
+            }
+          }
+          return {...previous, [id]: {data, at, evidence}};
+        });
       } catch (error) {
         // Retain direction mapping and its original timestamp across failures.
         // Dropping it makes completed cycles look uncollected and restarts distant polling.
         if (active) setResponses(previous => ({ ...previous, [id]: {
-          ...previous[id], at: previous[id]?.at ?? at,
+          ...previous[id], at: previous[id]?.at ?? at, pendingSince: undefined,
           error: error instanceof Error ? error.message : '신호 연결 실패',
         } }));
       } finally {

@@ -64,6 +64,24 @@ export function displaySignal(signal: Signal, fresh: boolean, elapsed: number, e
   return { status: "unknown", remaining: null };
 }
 
+// Use one observed boundary for display only. A failed or delayed refresh cannot start a new countdown.
+export function transitionColor(signal: Signal, data: Snapshot, received: number, now: number, pendingSince?: number) {
+  const seconds = signal.remaining_seconds;
+  if (!data.fresh || isInvalidSignalData(signal, data) || seconds === null || seconds <= 0) return null;
+  const permissive = signal.raw_state === 'permissive-Movement-Allowed';
+  if (!permissive && signal.status !== 'red' && signal.status !== 'green') return null;
+  return pendingColor({status: signal.status, expires: received + seconds * 1000}, now, pendingSince);
+}
+
+export function pendingColor(evidence: Evidence | undefined, now: number, pendingSince?: number) {
+  if (!evidence) return null;
+  const {expires} = evidence;
+  if (now < expires) return null;
+  const awaiting = pendingSince !== undefined && pendingSince <= expires + graceMs && now - pendingSince <= 25000;
+  if (!awaiting && now >= expires + graceMs) return null;
+  return {status: evidence.status === 'red' ? 'green' : 'red', remaining: null};
+}
+
 export function nextPollMs(data: Snapshot, requestMs: number) {
   if (data.signals.some(s => isInvalidSignalData(s, data))) return 7000;
   if (!data.fresh || !data.signals.length || data.signals.some(s => s.status === "unknown")) return 2000;

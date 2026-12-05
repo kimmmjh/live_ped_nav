@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { observedPhase, displaySignal, nextPollMs, unknownReason, isInvalidSignalData } from '../mobile/src/signalTiming.ts';
+import { transitionColor, observedPhase, displaySignal, nextPollMs, unknownReason, isInvalidSignalData } from '../mobile/src/signalTiming.ts';
 
 const signal = { direction: 'nt', status: 'green', remaining_seconds: 3 };
 const evidence = { status: 'green', expires: 3000 };
@@ -64,3 +64,10 @@ assert.equal(observedPhase(oversizedRed,rejected,31),null);
 const permissive={...signal,raw_state:'permissive-Movement-Allowed',remaining_seconds:9,status:'permissive'};
 assert.equal(isInvalidSignalData(permissive,snapshot),false);
 assert.deepEqual(observedPhase(permissive,snapshot,2),{status:'permissive',remaining:7});
+
+assert.equal(transitionColor(signal,snapshot,0,2999,2000),null);
+assert.deepEqual(transitionColor(signal,snapshot,0,16000,2000),{status:'red',remaining:null});
+assert.deepEqual(transitionColor({...signal,status:'red'},snapshot,0,3000),{status:'green',remaining:null});
+assert.equal(transitionColor(signal,snapshot,0,30000,2000),null);
+assert.equal(transitionColor({...signal,invalid_time:true},snapshot,0,3000,2000),null);
+assert.deepEqual(transitionColor(permissive,snapshot,0,9000,8000),{status:'red',remaining:null});

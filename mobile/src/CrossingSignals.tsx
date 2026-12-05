@@ -3,20 +3,24 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { crossingMatch, directionNames, uniqueSignalMarkers, type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { cycleSignal, type SignalCycle } from './signalCycles';
-import { observedPhase, phaseText, isInvalidSignalData } from './signalTiming';
+import { pendingColor, transitionColor, observedPhase, phaseText, isInvalidSignalData } from './signalTiming';
 
 export function crossingLabel(crossing: RouteCrossing, response: CrossingResponse | undefined, now: number, count?: number, cycles?: Record<string,SignalCycle>) {
   if (!crossing.intersection) return '신호 연결 미확인';
   const direction = crossingMatch(crossing,response?.data,count).direction;
   const predicted = direction && cycleSignal(cycles?.[`${crossing.intersection.id}:${direction}`],now);
   if (predicted) return `${directionNames[direction!]??direction} · ${predicted.status==='green'?'녹색':'적색'} ${Math.ceil(predicted.remaining)}초`;
-  if (response?.error) return response.error;
+  const waiting = direction && response?.pendingSince !== undefined
+    ? pendingColor(response.evidence?.[direction],now,response.pendingSince) : null;
+  if (response?.error) return waiting ? `${directionNames[direction!]??direction} · ${phaseText(waiting.status)}` : response.error;
   if (!response?.data) return '신호 조회 중…';
   const data = response.data;
   const signal = data.signals.find(s => s.direction === direction);
   if (!signal) return '방위 매칭 미확인';
   const special=observedPhase(signal,data,Math.max(0,(now-response.at)/1000));
   if(special)return `${directionNames[direction!]} · ${phaseText(special.status)}${special.remaining===null?'':` ${Math.ceil(special.remaining)}초`}`;
+  const transition = transitionColor(signal,data,response.at,now,response.pendingSince) ?? (isInvalidSignalData(signal,data) ? waiting : null);
+  if (transition) return `${directionNames[direction!]??direction} · ${phaseText(transition.status)}`;
   if (isInvalidSignalData(signal, data)) return 'invalid data';
   const elapsed = Math.max(0, (now - response.at) / 1000);
   const remaining = signal.remaining_seconds === null ? null : signal.remaining_seconds - elapsed;
@@ -46,7 +50,7 @@ export function CrossingSignals({ crossings, responses, counts, cycles, testMode
             onPress={() => onSelect(crossing)}>
             <Text numberOfLines={1} style={styles.name}>{index + 1}. {crossing.facilityName || crossing.intersection?.name || '횡단보도'}</Text>
             {testModeEnabled&&<Text style={styles.note}>{predicted?'주기 예측':'실시간 · 주기 수집 중'}</Text>}
-            <Text style={styles.value}>{label}</Text>
+            <Text style={[styles.value, label.includes('녹색') ? {color:'#15803d'} : label.includes('적색') ? {color:'#b91c1c'} : null]}>{label}</Text>
           </Pressable>;
         })}
       </ScrollView>}

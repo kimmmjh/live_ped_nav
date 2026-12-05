@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Intersection } from "./intersections";
-import { observedPhase, phaseText, displaySignal, nextPollMs, isInvalidSignalData, type Evidence, type Snapshot } from "./signalTiming";
+import { transitionColor, observedPhase, phaseText, displaySignal, nextPollMs, isInvalidSignalData, type Evidence, type Snapshot } from "./signalTiming";
 import { useIntersectionCrossings } from './useIntersectionCrossings';
 import { mapCrossingSignals, type MapCrossingSignal } from './mapCrossingSignals';
 import type { CrossingResponse } from './useRouteCrossingSignals';
@@ -14,7 +14,8 @@ export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey
   cycles:Record<string,SignalCycle>; cached?:CrossingResponse; intersection: Intersection; onClose: () => void; selectedKey:string|null; onShowAll:()=>void;
   onLayerChange:(layer:{id:string;lines:MapCrossingSignal[]})=>void;
 }) {
-  const [pending,setPending]=useState(false);
+  const [pendingSince,setPendingSince]=useState<number>();
+  const pending=pendingSince!==undefined;
   const physical=useIntersectionCrossings(intersection);
   const [liveSnapshot, setSnapshot] = useState<{ data: Snapshot; received: number } | null>(null);
   const [evidence, setEvidence] = useState<Record<string, Evidence>>({});
@@ -55,7 +56,7 @@ export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController;
     const poll = async () => {
-      if(active)setPending(true);
+      if(active)setPendingSince(Date.now());
       controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15000);
       const started = Date.now();
@@ -100,7 +101,7 @@ export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey
         setError("신호 서버에 연결할 수 없습니다. 서버 실행과 주소를 확인해 주세요.");
       } finally {
         clearTimeout(timeout);
-        if(active)setPending(false);
+        if(active)setPendingSince(undefined);
         if (active) timer = setTimeout(poll, delay);
       }
     };
@@ -126,7 +127,7 @@ export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey
     const usable=foreground&&!error&&snapshot!.data.fresh&&!invalid&&(signal.remaining_seconds!==null||
       (snapshot!.data.data_age_seconds!==null&&snapshot!.data.data_age_seconds+elapsed<=snapshot!.data.max_age_seconds));
     const predicted=foreground?cycleSignal(cycles[`${intersection.id}:${signal.direction}`],now):null;
-    const shown=predicted??(foreground&&!error?observedPhase(signal,snapshot!.data,elapsed):null)??displaySignal(signal,usable,elapsed,invalid?undefined:evidence[signal.direction],now,pending);
+    const shown=predicted??(foreground&&!error?observedPhase(signal,snapshot!.data,elapsed):null)??(foreground&&!error?transitionColor(signal,snapshot!.data,snapshot!.received,now,pendingSince):null)??displaySignal(signal,usable,elapsed,invalid?undefined:evidence[signal.direction],now,pending);
     return {key:signal.direction,label:directionNames[signal.direction]??`신호 ${index+1}`,...shown,invalid};
   });
   const rows=chosen?[{key:chosen.crossing.key,label:`${crossingDisplay(chosen.crossing).label} · ${crossingDisplay(chosen.crossing).axis}`,
