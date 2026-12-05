@@ -159,7 +159,8 @@ class WalkabilityTests(unittest.TestCase):
         self.complete(10, 'passable', 'passable')
         code, result = self.routing.get(query(ROUTE))
         self.assertEqual(code, 200)
-        self.assertEqual(result['routes'][0]['walkability'], [self.store.snapshot()[123]])
+        self.assertEqual(self.store.snapshot()[123]['status'], 'passable')
+        self.assertEqual(result['routes'][0]['walkability'], [])
         self.complete(11, 'blocked', 'blocked')
         code, result = self.routing.get(query(ROUTE))
         self.assertEqual(code, 200)
@@ -171,6 +172,19 @@ class WalkabilityTests(unittest.TestCase):
             db.execute('DROP TABLE walkability_links')
         self.assertEqual(self.routing.get(query(ROUTE))[0], 503)
         self.assertEqual(legacy.get(query(ROUTE))[0], 200)
+
+    def test_apps_receive_only_blocked_links(self):
+        self.complete(1, 'blocked', 'blocked')
+        blocked = self.store.snapshot()[123]
+        self.assertEqual(blocked['status'], 'blocked')
+        self.assertEqual(self.store.snapshot_document()['links'], [blocked])
+        self.assertEqual(self.store.viewport(query(BBOX)), {'version': 1, 'links': [blocked], 'truncated': False})
+        self.complete(2, 'passable', 'passable')
+        self.assertEqual(self.store.snapshot()[123]['status'], 'passable')
+        self.assertEqual(self.store.snapshot_document()['links'], [])
+        self.assertEqual(self.store.viewport(query(BBOX)), {'version': 1, 'links': [], 'truncated': False})
+        with patch('server.walkability.VIEW_LIMIT', 0):
+            self.assertFalse(self.store.viewport(query(BBOX))['truncated'])
 
     def test_bbox_exact_geometry_and_truncation(self):
         self.complete(1, 'blocked', 'blocked')

@@ -11,6 +11,7 @@ import time
 from functools import lru_cache
 from itertools import count as sequence
 from .route_costs import RouteObjective, ObjectiveUnavailable, STRATEGIES, LABELS, BASE_WALK_SPEED
+from .walkability import public_links
 
 DEFAULT_DB = Path(__file__).resolve().parents[1] / 'mobile/assets/walk_network_seoul_v2.db'
 # Local metric approximation for Seoul, used only for projecting onto a polyline.
@@ -343,7 +344,7 @@ class RouteService:
             if self.walkability is not None:
                 for route in routes:
                     ids = dict.fromkeys(link['id'] for link in route['links'])
-                    route['walkability'] = [states[road_id] for road_id in ids if road_id in states]
+                    route['walkability'] = public_links(states[road_id] for road_id in ids if road_id in states)
             return 200, {**routes[0], 'routes': routes, 'route_notes': self.graph.alternative_notes}
         except RouteError as error:
             return 404, {'error': str(error)}

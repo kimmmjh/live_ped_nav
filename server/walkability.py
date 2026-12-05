@@ -18,6 +18,8 @@ MAX_VIEW_DEGREES = .05
 MAX_SESSION_UPLOADS = 100_000
 ID = re.compile(r'[0-9a-f]{32}')
 VERDICTS = ('passable', 'blocked', 'hold')
+# Apps only need links they must avoid. Routing still reads every confirmed state.
+PUBLIC_STATUSES = ('blocked',)
 
 
 class WalkabilityError(ValueError):
@@ -237,7 +239,8 @@ class WalkabilityStore:
                     if self.show_status(road_id, payload)}
 
     def snapshot_document(self):
-        return {'version': 1, 'network_sha256': self.network_sha256, 'links': list(self.snapshot().values())}
+        return {'version': 1, 'network_sha256': self.network_sha256,
+                'links': public_links(self.snapshot().values())}
 
     def show_status(self, road_id, payload):
         if not self.exclusions.road_ids:
@@ -265,13 +268,19 @@ class WalkabilityStore:
                 FROM walkability_links w JOIN network.roads r ON w.road_id=r.id
                 JOIN field_events f ON f.id=w.evidence_id
                 WHERE r.east>=? AND r.west<=? AND r.north>=? AND r.south<=?
-                ORDER BY w.observed_at_ms DESC,w.road_id''', (west, east, south, north))
+                  AND w.status IN (%s)
+                ORDER BY w.observed_at_ms DESC,w.road_id''' % ','.join('?' * len(PUBLIC_STATUSES)),
+                (west, east, south, north, *PUBLIC_STATUSES))
             for road_id, status, stamp, geometry, payload in rows:
                 if self.show_status(road_id, payload) and line_intersects_bbox(json.loads(geometry), bounds):
                     matches.append({'road_id': road_id, 'status': status, 'observed_at_ms': stamp})
                     if len(matches) > VIEW_LIMIT:
                         break
         return {'version': 1, 'links': matches[:VIEW_LIMIT], 'truncated': len(matches) > VIEW_LIMIT}
+
+
+def public_links(states):
+    return [state for state in states if state['status'] in PUBLIC_STATUSES]
 
 
 def prepare_network_replacement(event_path, current_path, replacement_path):
