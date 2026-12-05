@@ -13,7 +13,7 @@
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "Wi-Fi 또는 Tailscale을 통해 RUBIK Pi에 위치와 촬영 명령을 보내고 상태를 확인합니다.",
         "NSAppTransportSecurity": {
-          "NSAllowsArbitraryLoads": false,
+          "NSAllowsArbitraryLoads": true,
           "NSAllowsLocalNetworking": true,
           "NSExceptionDomains": {
             "10.0.0.0/8": {

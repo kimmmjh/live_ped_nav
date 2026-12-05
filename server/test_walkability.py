@@ -262,6 +262,16 @@ class WalkabilityTests(unittest.TestCase):
                 with closing(self.store.connect(read_only=True)) as db:
                     self.assertIsNone(db.execute('SELECT id FROM field_events WHERE id=?', (end(2, 2)['id'],)).fetchone())
 
+    def test_direct_server_without_read_token_serves_reads_but_guards_uploads(self):
+        handler = make_handler(Mock(), routing=self.routing, walkability=self.store, upload_token=UPLOAD)
+        with serving(ThreadingHTTPServer(('127.0.0.1', 0), handler)) as backend:
+            view = '/v1/walkability?' + urlencode(BBOX)
+            self.assertEqual(request(backend, view), (200, self.store.viewport(query(BBOX))))
+            self.assertEqual(request(backend, '/v1/walkability/snapshot')[0], 200)
+            first = event(1, 1)
+            self.assertEqual(request(backend, '/v1/observations', body=first)[0], 401)
+            self.assertEqual(request(backend, '/v1/observations', token=UPLOAD, body=first), (201, {'id': first['id']}))
+
     def test_gateway_forwards_subway_arrivals_for_registered_apps(self):
         creds = Credentials(self.root / 'subway-access.db')
         creds.set_read_key(READ)

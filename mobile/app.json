@@ -11,7 +11,7 @@
       "bundleIdentifier": "com.ds08152.mobile",
       "infoPlist": {
         "NSAppTransportSecurity": {
-          "NSAllowsArbitraryLoads": false,
+          "NSAllowsArbitraryLoads": true,
           "NSAllowsLocalNetworking": true,
           "NSExceptionDomains": {
             "100.65.52.36": {
@@ -50,7 +50,8 @@
           "android": {
             "extraMavenRepos": [
               "https://repository.map.naver.com/archive/maven"
-            ]
+            ],
+            "usesCleartextTraffic": true
           }
         }
       ],

@@ -205,8 +205,12 @@ def make_handler(service, places=None, routing=None, subway=None, *, walkability
             except (OSError, sqlite3.Error, ValueError):
                 return 503, {'error': 'walkability_unavailable'}
 
+        def open_or_permits(self, expected):
+            # Without a configured read token the server is public (direct app connection).
+            return expected is None or self.permits(expected)
+
         def viewport_request(self, query):
-            if not self.permits(read_proxy_token):
+            if not self.open_or_permits(read_proxy_token):
                 return 401, {'error': 'read_auth_required'}
             if walkability is None:
                 return 503, {'error': 'walkability_unavailable'}
@@ -221,7 +225,7 @@ def make_handler(service, places=None, routing=None, subway=None, *, walkability
             if walkability is None:
                 self.reply(404, {'error': 'walkability_unsupported'})
                 return
-            if not self.permits(read_proxy_token):
+            if not self.open_or_permits(read_proxy_token):
                 self.reply(401, {'error': 'read_auth_required'})
                 return
             try:
@@ -308,8 +312,9 @@ def main():
         parser.error(f'Cannot use the walking network database: {error}')
     walkability = None
     if args.walkability_db:
-        if not valid_secret(read_proxy_token):
-            parser.error('Set RUBIK_WALKABILITY_READ_PROXY_TOKEN for walkability reads')
+        # Optional: set it only behind an authenticating gateway; unset means public reads.
+        if read_proxy_token is not None and not valid_secret(read_proxy_token):
+            parser.error('RUBIK_WALKABILITY_READ_PROXY_TOKEN must be 16-128 printable characters')
         if upload_token is not None and (not valid_secret(upload_token) or upload_token == read_proxy_token):
             parser.error('Set a separate RUBIK_FIELD_UPLOAD_TOKEN to enable board uploads')
         if not (args.walkability_footbridges and args.walkability_underpasses):
