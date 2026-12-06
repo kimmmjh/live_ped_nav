@@ -382,6 +382,47 @@ class WalkabilityTests(unittest.TestCase):
         self.assertEqual(saved['roads_sha256'], self.store.network_sha256)
         WalkabilityStore(legacy, copy)
 
+    def test_additive_migration_preserves_status_and_serves_legacy_and_current_snapshots(self):
+        self.complete(1, 'blocked', 'blocked')
+        prior = self.store.snapshot_document()
+        other_root = self.root / 'additions'
+        other_root.mkdir()
+        added = [(126, 10, 11, 100, [(127.01, B[1]), (127.01, C[1])])]
+        replacement = create_network(other_root, extra=added)
+        with closing(sqlite3.connect(replacement)) as db, db:
+            db.execute('UPDATE roads SET lnkg_len=90 WHERE id=123')
+        with self.assertRaisesRegex(ValueError, 'keep every existing road'):
+            prepare_network_replacement(self.store.path, self.network, replacement, allow_additive=True)
+        self.assertEqual(WalkabilityStore(self.store.path, self.network).snapshot_document(), prior)
+
+        replacement = create_network(other_root, extra=added)
+        current = prepare_network_replacement(self.store.path, self.network, replacement, allow_additive=True)
+        migrated = WalkabilityStore(self.store.path, replacement, clock=lambda: NOW / 1000)
+        self.assertEqual(migrated.snapshot_document(), prior)
+        for index in (1, 2):
+            migrated.record(event(2, index, lon=127.0099))
+        migrated.record(end(2, 2))
+        handler = make_handler(Mock(), walkability=migrated)
+        with serving(ThreadingHTTPServer(('127.0.0.1', 0), handler)) as backend:
+            path = '/v1/walkability/snapshot'
+            self.assertEqual(request(backend, path), (200, prior))
+            code, full = request(backend, f'{path}?network_sha256={current}')
+            self.assertEqual(code, 200)
+            self.assertEqual(full['network_sha256'], current)
+            self.assertEqual([link['road_id'] for link in full['links']], [123, 126])
+
+        newest_root = self.root / 'second-addition'
+        newest_root.mkdir()
+        newest = create_network(newest_root, extra=[*added, (127, 12, 13, 100, [(127.02, B[1]), (127.02, C[1])])])
+        latest = prepare_network_replacement(self.store.path, replacement, newest, allow_additive=True)
+        migrated = WalkabilityStore(self.store.path, newest, clock=lambda: NOW / 1000)
+        for index in (1, 2):
+            migrated.record(event(3, index, lon=127.0199))
+        migrated.record(end(3, 2))
+        self.assertEqual(migrated.snapshot_document(), prior)
+        self.assertEqual(migrated.snapshot_document(current), full)
+        self.assertEqual([link['road_id'] for link in migrated.snapshot_document(latest)['links']], [123, 126, 127])
+
     def test_snapshot_auth_etag_latest_data_and_unavailable_storage(self):
         cred = Credentials(self.root / 'snapshot-auth.db')
         cred.set_read_key(READ)

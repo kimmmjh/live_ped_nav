@@ -139,6 +139,10 @@ class WalkabilityStore:
         # Older event databases recorded the static file digest; upgrade them only when they
         # are opened with that exact file, then accept files with the same roads.
         saved = dict(db.execute('SELECT key, value FROM walkability_metadata'))
+        self.default_legacy_network = saved.get('legacy_roads_sha256')
+        self.legacy_networks = json.loads(saved.get('legacy_roads_prefixes', '{}'))
+        if self.default_legacy_network:
+            self.legacy_networks[self.default_legacy_network] = int(saved['legacy_max_road_id'])
         if not saved:
             db.execute("INSERT INTO walkability_metadata VALUES ('network_sha256', ?)", (fingerprint,))
             saved['network_sha256'] = fingerprint
@@ -238,9 +242,15 @@ class WalkabilityStore:
                         FROM walkability_links w JOIN field_events f ON f.id=w.evidence_id ORDER BY w.road_id''')
                     if self.show_status(road_id, payload)}
 
-    def snapshot_document(self):
-        return {'version': 1, 'network_sha256': self.network_sha256,
-                'links': public_links(self.snapshot().values())}
+    def snapshot_document(self, requested_network=None):
+        links = public_links(self.snapshot().values())
+        fingerprint = self.network_sha256
+        client_network = self.default_legacy_network if requested_network is None else requested_network
+        maximum = self.legacy_networks.get(client_network)
+        if maximum is not None:
+            fingerprint = client_network
+            links = [link for link in links if link['road_id'] <= maximum]
+        return {'version': 1, 'network_sha256': fingerprint, 'links': links}
 
     def show_status(self, road_id, payload):
         if not self.exclusions.road_ids:
@@ -283,18 +293,40 @@ def public_links(states):
     return [state for state in states if state['status'] in PUBLIC_STATUSES]
 
 
-def prepare_network_replacement(event_path, current_path, replacement_path):
+def prepare_network_replacement(event_path, current_path, replacement_path, allow_additive=False):
     """Record the road fingerprint while the original static file is still in place."""
     from .routing import check_road_database
     if not Path(event_path).is_file():
         raise ValueError('Walkability event database does not exist')
     check_road_database(replacement_path)
     store = WalkabilityStore(event_path, current_path)
-    with closing(sqlite3.connect(f'{Path(replacement_path).resolve(strict=True).as_uri()}?mode=ro', uri=True)) as network:
+    replacement_uri = Path(replacement_path).resolve(strict=True).as_uri() + '?mode=ro'
+    with closing(sqlite3.connect(replacement_uri, uri=True)) as network:
         replacement = network_sha256(network)
-    if replacement != store.network_sha256:
-        raise ValueError('The replacement database has different roads; stored statuses would not apply')
-    return store.network_sha256
+        if replacement == store.network_sha256:
+            return replacement
+        if not allow_additive:
+            raise ValueError('The replacement database has different roads; stored statuses would not apply')
+
+        network.execute('ATTACH DATABASE ? AS original', (store.network_path.as_uri() + '?mode=ro',))
+        count, maximum = network.execute('SELECT COUNT(*), MAX(id) FROM original.roads').fetchone()
+        new_prefix_count = network.execute('SELECT COUNT(*) FROM main.roads WHERE id <= ?', (maximum,)).fetchone()[0]
+        changed = network.execute('SELECT * FROM original.roads EXCEPT SELECT * FROM main.roads LIMIT 1').fetchone()
+        if not count or changed or new_prefix_count != count:
+            raise ValueError('An additive replacement must keep every existing road and append higher road IDs')
+
+    with closing(store.connect()) as db, db:
+        changed = db.execute("UPDATE walkability_metadata SET value=? WHERE key='roads_sha256' AND value=?",
+                             (replacement, store.network_sha256)).rowcount
+        if changed != 1:
+            raise ValueError('Walking network binding changed during migration')
+        legacy_default = store.default_legacy_network or store.network_sha256
+        legacy_networks = {**store.legacy_networks, store.network_sha256: maximum}
+        db.executemany('INSERT OR REPLACE INTO walkability_metadata VALUES (?, ?)', (
+            ('legacy_roads_sha256', legacy_default),
+            ('legacy_max_road_id', str(legacy_networks[legacy_default])),
+            ('legacy_roads_prefixes', json.dumps(legacy_networks, separators=(',', ':')))))
+    return replacement
 
 
 if __name__ == '__main__':
@@ -302,9 +334,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Prepare a walkability event database before replacing the static walking network.')
     parser.add_argument('events', type=Path, help='existing walkability event database')
     parser.add_argument('current', type=Path, help='static walking network currently used by the server')
-    parser.add_argument('replacement', type=Path, help='new static walking network with the same roads')
+    parser.add_argument('replacement', type=Path, help='replacement static walking network')
+    parser.add_argument('--allow-additive', action='store_true',
+                        help='allow higher road IDs to be appended while keeping all existing rows')
     args = parser.parse_args()
     try:
-        print('roads_sha256', prepare_network_replacement(args.events, args.current, args.replacement))
+        print('roads_sha256', prepare_network_replacement(args.events, args.current, args.replacement,
+                                                         allow_additive=args.allow_additive))
     except (OSError, ValueError, sqlite3.Error) as error:
         parser.error(str(error))

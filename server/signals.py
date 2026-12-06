@@ -221,7 +221,7 @@ def make_handler(service, places=None, routing=None, subway=None, *, walkability
             except (OSError, sqlite3.Error, ValueError):
                 return 503, {'error': 'walkability_unavailable'}
 
-        def walkability_snapshot_request(self):
+        def walkability_snapshot_request(self, requested_network):
             if walkability is None:
                 self.reply(404, {'error': 'walkability_unsupported'})
                 return
@@ -229,7 +229,7 @@ def make_handler(service, places=None, routing=None, subway=None, *, walkability
                 self.reply(401, {'error': 'read_auth_required'})
                 return
             try:
-                document = walkability.snapshot_document()
+                document = walkability.snapshot_document(requested_network)
             except (OSError, sqlite3.Error, ValueError):
                 self.reply(503, {'error': 'walkability_unavailable'})
                 return
@@ -271,7 +271,8 @@ def make_handler(service, places=None, routing=None, subway=None, *, walkability
             elif path == '/v1/walkability':
                 code, body = self.viewport_request(parse_qs(urlsplit(self.path).query, keep_blank_values=True))
             elif path == '/v1/walkability/snapshot':
-                self.walkability_snapshot_request()
+                requested_network = parse_qs(urlsplit(self.path).query).get('network_sha256', [None])[0]
+                self.walkability_snapshot_request(requested_network)
                 return
             elif path == '/subway/arrivals':
                 station = parse_qs(urlsplit(self.path).query).get('station', [''])[0]

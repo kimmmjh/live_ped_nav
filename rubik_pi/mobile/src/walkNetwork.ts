@@ -21,7 +21,13 @@ type WalkGeoJSON = {
 export const maxRegionDelta = 0.03;
 export const maxVisibleLines = 2000;
 // Regenerate with the canonical roads fingerprint when replacing the bundled network.
-export const bundledRoadNetworkSha256 = '61e8b4a931ec329f494aa2c32bcfda5b472f310a2099085a9ca2efacdf853ce0';
+export const bundledRoadNetworkSha256 = 'b231579d8ef694d73fd7c1a62675b39a164caefb6f84f6973fe2223a901b449d';
+// Roads in the earlier bundles retain their geometry and observation IDs.
+export const compatibleRoadNetworkSha256: readonly string[] = [
+  '61e8b4a931ec329f494aa2c32bcfda5b472f310a2099085a9ca2efacdf853ce0',
+  '3bb288ce7a7eaea6ad226ac7e156886a6287cbccd2ca84c5e26dfa09fdffa104',
+  '9044001ed15a3a064b2c70adb712421e40c3304a5dd97823754fa0ccaf721004',
+];
 const cellSize = 0.002; // Must match scripts/build_walk_network.py.
 
 export type WalkLayer = {

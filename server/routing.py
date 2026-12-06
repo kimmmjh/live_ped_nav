@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import time
 from functools import lru_cache
-from itertools import count as sequence
+from itertools import combinations, count as sequence
 from .route_costs import RouteObjective, ObjectiveUnavailable, STRATEGIES, LABELS, BASE_WALK_SPEED
 from .walkability import public_links
 
@@ -88,11 +88,16 @@ class WalkingGraph:
         self.path = Path(path)
         self.edges = {}
         self.adjacency = defaultdict(list)
+        self.road_access_points = {}
         self.signal_facility_counts = {}
         self.crossing_positions = defaultdict(list)
         self.alternative_notes = []
         # No dependency on the original NODE file: shared endpoint IDs define connectivity.
         with closing(self.connect()) as db:
+            junctions = defaultdict(list)
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_junctions'").fetchone():
+                for road_id, vertex, node_id in db.execute('SELECT road_id, vertex_index, node_id FROM road_junctions ORDER BY road_id, vertex_index'):
+                    junctions[road_id].append((vertex, node_id))
             self.has_facilities = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crosswalk_road_candidates'").fetchone() is not None
             if self.has_facilities:
                 self.signal_facility_counts = dict(db.execute(
@@ -107,8 +112,19 @@ class WalkingGraph:
                 if length == 0:
                     length = cumulative(json.loads(raw))[-1]
                 self.edges[identity] = (u, v, length, crosswalk, raw)
-                self.adjacency[u].append((v, length, identity, 0.0, 1.0))
-                self.adjacency[v].append((u, length, identity, 1.0, 0.0))
+                points = [(u, 0.0), (v, 1.0)]
+                if identity in junctions:
+                    distances = cumulative(json.loads(raw))
+                    if distances[-1] == 0 or any(not 0 < vertex < len(distances) - 1 for vertex, _ in junctions[identity]):
+                        raise ValueError(f'Invalid junction on road {identity}')
+                    points[1:1] = [(node, distances[vertex] / distances[-1]) for vertex, node in junctions[identity]]
+                    self.road_access_points[identity] = points
+                # Keep full traversal for straight-through routes and use the original
+                # road ID on every partial traversal for observation-based closures.
+                for (start, a), (end, b) in combinations(points, 2):
+                    cost = (b - a) * length
+                    self.adjacency[start].append((end, cost, identity, a, b))
+                    self.adjacency[end].append((start, cost, identity, b, a))
 
     @lru_cache(maxsize=50000)
     def segment(self, identity, a, b):
@@ -144,7 +160,7 @@ class WalkingGraph:
         for snap, virtual in ((start, -1), (end, -2)):
             u, v, length, _, _ = self.edges[snap['link_id']]
             f = snap['fraction']
-            for node, fraction in ((u, 0.0), (v, 1.0)):
+            for node, fraction in self.road_access_points.get(snap['link_id'], ((u, 0.0), (v, 1.0))):
                 cost = abs(f - fraction) * length
                 extra[virtual].append((node, cost, snap['link_id'], f, fraction))
                 extra[node].append((virtual, cost, snap['link_id'], fraction, f))

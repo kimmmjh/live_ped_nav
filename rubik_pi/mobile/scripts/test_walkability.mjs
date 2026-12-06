@@ -65,14 +65,14 @@ assert.deepEqual((await fetchRoute({ ...route, walkability: [] })).walkability, 
 assert(requestedPath.startsWith('/routes?'));
 
 const { fetchWalkabilitySnapshot, readCachedWalkability } = load('walkabilitySnapshot');
-const { bundledRoadNetworkSha256 } = load('walkNetwork');
+const { bundledRoadNetworkSha256, compatibleRoadNetworkSha256 } = load('walkNetwork');
 const signal = new AbortController().signal;
 const snapshot = { version: 1, network_sha256: bundledRoadNetworkSha256,
   links: [{ ...first, board_id: 'not-cached' }] };
 response = snapshot;
 responseHeaders = new Headers({ 'ETag': '"snap-v1"' });
 const downloaded = await fetchWalkabilitySnapshot(undefined, signal);
-assert.equal(requestedPath, '/v1/walkability/snapshot');
+assert.equal(requestedPath, `/v1/walkability/snapshot?network_sha256=${bundledRoadNetworkSha256}`);
 assert.equal(downloaded.status, 'ready');
 assert.equal(downloaded.snapshot.etag, '"snap-v1"');
 assert(!downloaded.cache.includes('not-cached'));
@@ -91,6 +91,13 @@ for (const [code, expected] of [[401, 'unauthorized'], [403, 'unauthorized'], [4
   assert.equal((await fetchWalkabilitySnapshot(downloaded.snapshot, signal)).status, expected);
 }
 responseCode = 200;
+for (const olderNetwork of compatibleRoadNetworkSha256) {
+  response = { ...snapshot, network_sha256: olderNetwork };
+  const compatible = await fetchWalkabilitySnapshot(downloaded.snapshot, signal);
+  assert.equal(compatible.status, 'ready');
+  assert.equal(JSON.parse(compatible.cache).data.network_sha256, olderNetwork);
+  assert.deepEqual(readCachedWalkability(compatible.cache), compatible.snapshot);
+}
 response = { ...snapshot, network_sha256: '0'.repeat(64) };
 assert.equal((await fetchWalkabilitySnapshot(downloaded.snapshot, signal)).status, 'incompatible');
 response = { ...snapshot, links: [first, first] };
