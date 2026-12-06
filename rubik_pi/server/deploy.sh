@@ -33,6 +33,8 @@ for file in server/*.py; do case $(basename "$file") in test_*) ;; *) cp "$file"
 cp demos/live_signal_map.py demos/live_ped_signal_demo.py "$app/demos/"
 cp rubik_pi/server/run_budgeted_signals.py "$app/"
 cp mobile/assets/intersections.json "$app/mobile/assets/"
+# Surveyed crosswalk links; server/routing.py reads it at start-up next to the default walking network.
+cp mobile/assets/crosswalk_axes.json "$app/mobile/assets/"
 [ $WITH_DB = 1 ] && cp mobile/assets/walk_network_seoul_v2.db "$app/mobile/assets/"
 if [ $SETUP = 1 ]; then
   mkdir -p "$app/facilities"

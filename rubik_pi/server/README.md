@@ -6,28 +6,28 @@
 
 연결을 단순하게 하기 위해 게이트웨이·기기 등록 없이 앱이 서버에 HTTP로 직접 접속한다. 앱의 `.env.local`은 `EXPO_PUBLIC_SIGNAL_API_URL=http://35.216.101.6` 한 줄이다(등록 코드 없음).
 
-| 항목 | 값 |
-|---|---|
-| VM | GCP `rubik-pi`, asia-northeast3-a, Debian 13, 2 vCPU·4GB |
-| 주소 | 고정 외부 IP `35.216.101.6`, HTTP 80 (GCP 방화벽 HTTP·HTTPS 허용) |
-| SSH | `sw518221@35.216.101.6`. 호스트 지문 `SHA256:sDFTrftHdtt6siuSR7jziIKPOlBlQ3XrXmutucntJYk`(ED25519), PC의 `server_key/gcp-known-hosts` |
-| 서비스 | system `live-ped-nav.service`(`User=sw518221`, `CAP_NET_BIND_SERVICE`로 80 포트) |
-| 배치 | `~/live-ped-nav/app`(`server/`, `demos/`, `run_budgeted_signals.py`, `mobile/assets/`, `facilities/OA-21210·21213.json`, `.env`), `~/live-ped-nav/venv`(requests·python-dotenv·Pillow) |
-| 상태 DB | `~/live-ped-nav/tdata-usage.sqlite3`(T-Data 하루 800건), `~/live-ped-nav/walkability-events.sqlite3`(보드 관측) |
-| 비밀값 | `app/.env`(`TDATA_SIGNAL_API_KEY`, `NAVER_SEARCH_CLIENT_ID`, `NAVER_SEARCH_CLIENT_SECRET`, 선택 `SEOUL_SUBWAY_API_KEY`), `~/live-ped-nav/field-upload.env`(`RUBIK_FIELD_UPLOAD_TOKEN`) |
+| 항목    | 값                                                                                                                                                                                                        |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VM      | GCP `rubik-pi`, asia-northeast3-a, Debian 13, 2 vCPU·4GB                                                                                                                                               |
+| 주소    | 고정 외부 IP `35.216.101.6`, HTTP 80 (GCP 방화벽 HTTP·HTTPS 허용)                                                                                                                                      |
+| SSH     | `sw518221@35.216.101.6`. 호스트 지문 `SHA256:sDFTrftHdtt6siuSR7jziIKPOlBlQ3XrXmutucntJYk`(ED25519), PC의 `server_key/gcp-known-hosts`                                                               |
+| 서비스  | system `live-ped-nav.service`(`User=sw518221`, `CAP_NET_BIND_SERVICE`로 80 포트)                                                                                                                    |
+| 배치    | `~/live-ped-nav/app`(`server/`, `demos/`, `run_budgeted_signals.py`, `mobile/assets/`, `facilities/OA-21210·21213.json`, `.env`), `~/live-ped-nav/venv`(requests·python-dotenv·Pillow) |
+| 상태 DB | `~/live-ped-nav/tdata-usage.sqlite3`(T-Data 하루 800건), `~/live-ped-nav/walkability-events.sqlite3`(보드 관측)                                                                                       |
+| 비밀값  | `app/.env`(`TDATA_SIGNAL_API_KEY`, `NAVER_SEARCH_CLIENT_ID`, `NAVER_SEARCH_CLIENT_SECRET`, 선택 `SEOUL_SUBWAY_API_KEY`), `~/live-ped-nav/field-upload.env`(`RUBIK_FIELD_UPLOAD_TOKEN`)      |
 
 - 보행 상태 조회(`/v1/walkability`, `/v1/walkability/snapshot`)는 `RUBIK_WALKABILITY_READ_PROXY_TOKEN`을 설정하지 않아 공개다. 보드 업로드(`POST /v1/observations`)만 업로드 토큰을 요구한다.
 
 ### 한 줄 운영 절차
 
-| 할 일 | 방법 |
-|---|---|
-| 서버 코드 배포 | 저장소 루트에서 WSL/Linux/macOS로 `bash rubik_pi/server/deploy.sh` (보행망 DB까지: `--with-db`) |
-| 새 VM 처음 구성 | `bash rubik_pi/server/deploy.sh --setup` → VM의 `~/live-ped-nav/app/.env`와 `~/live-ped-nav/field-upload.env`에 키 입력 → 다시 `deploy.sh` |
-| 앱이 쓸 서버 바꾸기 | 각 앱 `.env.local`의 `EXPO_PUBLIC_SIGNAL_API_URL=http://주소` 한 줄 수정 후 앱 재빌드 |
+| 할 일                   | 방법                                                                                                                                                                    |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 서버 코드 배포          | 저장소 루트에서 WSL/Linux/macOS로 `bash rubik_pi/server/deploy.sh` (보행망 DB까지: `--with-db`)                                                                     |
+| 새 VM 처음 구성         | `bash rubik_pi/server/deploy.sh --setup` → VM의 `~/live-ped-nav/app/.env`와 `~/live-ped-nav/field-upload.env`에 키 입력 → 다시 `deploy.sh`                    |
+| 앱이 쓸 서버 바꾸기     | 각 앱 `.env.local`의 `EXPO_PUBLIC_SIGNAL_API_URL=http://주소` 한 줄 수정 후 앱 재빌드                                                                               |
 | 보드 업로드 주소 바꾸기 | `Rubik_Pi_3/src/field_capture/board.py`와 `rubik_pi/board_setup/use_receiver.sh`를 보드에 복사한 뒤 보드에서 `sudo ./use_receiver.sh http://주소/v1/observations` |
 
-- `deploy.sh`는 테스트를 뺀 `server/*.py`, `demos`의 신호 모듈, `run_budgeted_signals.py`, `intersections.json`을 올리고 서비스를 재시작한 뒤 `/health`(T-Data 호출 없음)를 확인한다. 설정은 환경 변수 `DEPLOY_HOST`(기본 `sw518221@35.216.101.6`), `DEPLOY_KEY`(기본 `server_key/vm-claude-2026-12-01.key`), `DEPLOY_KNOWN_HOSTS`(기본 `server_key/gcp-known-hosts`)로 바꾼다. Git Bash는 키 파일 권한을 지키지 못하므로 WSL에서 실행한다.
+- `deploy.sh`는 테스트를 뺀 `server/*.py`, `demos`의 신호 모듈, `run_budgeted_signals.py`, `intersections.json`, `crosswalk_axes.json`(2026-12-07부터 서버 시작 때 읽는 횡단보도 실측 자료)을 올리고 서비스를 재시작한 뒤 `/health`(T-Data 호출 없음)를 확인한다. 설정은 환경 변수 `DEPLOY_HOST`(기본 `sw518221@35.216.101.6`), `DEPLOY_KEY`(기본 `server_key/vm-claude-2026-12-01.key`), `DEPLOY_KNOWN_HOSTS`(기본 `server_key/gcp-known-hosts`)로 바꾼다. Git Bash는 키 파일 권한을 지키지 못하므로 WSL에서 실행한다.
 - 보드 코드는 2026-12-02부터 원격 수신 주소로 HTTP도 허용한다(업로드 토큰은 유지). 관리자 앱의 새 보드 설치 묶음(`rubik-field-setup-20261202`)에도 같은 코드가 들어 있다. `use_receiver.sh`는 기존 업로드 설정에서 수신 주소만 바꾸고, 서비스가 시작되지 않으면 이전 설정으로 되돌린다.
 
 ## 이전 개인 VM (2026-12-02 외부 차단)
@@ -36,14 +36,14 @@
 
 ## 이전 운영 VM 구성 (기록)
 
-| 항목 | 역할 |
-|---|---|
-| `live-ped-nav.service` | `app/run_budgeted_signals.py`로 `127.0.0.1:8000`에서 팀 서버 실행 |
-| `live-ped-nav-access.service` | `access_gateway.py`로 `127.0.0.1:8001`에서 앱 인증 및 조회 요청 전달 |
-| Tailscale Funnel `8443` | HTTPS로 게이트웨이에 연결. 앱에서 사용하는 공개 주소 |
-| Tailscale Serve `443` | HTTPS로 팀 서버에 연결. 테일넷 내부 접근용 |
-| `app/.env` | VM의 외부 API 설정. `TDATA_SIGNAL_API_KEY`, `NAVER_SEARCH_CLIENT_ID`, `NAVER_SEARCH_CLIENT_SECRET`, 지하철 도착 조회용 `SEOUL_SUBWAY_API_KEY`(서울 열린데이터광장 실시간 지하철 인증키, 없으면 `/subway/arrivals`만 `503`) |
-| `access.sqlite3`, `tdata-usage.sqlite3` | 앱 인증 상태와 T Data 호출량을 재시작 후에도 유지 |
+| 항목                                        | 역할                                                                                                                                                                                                                                   |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `live-ped-nav.service`                    | `app/run_budgeted_signals.py`로 `127.0.0.1:8000`에서 팀 서버 실행                                                                                                                                                                  |
+| `live-ped-nav-access.service`             | `access_gateway.py`로 `127.0.0.1:8001`에서 앱 인증 및 조회 요청 전달                                                                                                                                                               |
+| Tailscale Funnel `8443`                   | HTTPS로 게이트웨이에 연결. 앱에서 사용하는 공개 주소                                                                                                                                                                                   |
+| Tailscale Serve `443`                     | HTTPS로 팀 서버에 연결. 테일넷 내부 접근용                                                                                                                                                                                             |
+| `app/.env`                                | VM의 외부 API 설정. `TDATA_SIGNAL_API_KEY`, `NAVER_SEARCH_CLIENT_ID`, `NAVER_SEARCH_CLIENT_SECRET`, 지하철 도착 조회용 `SEOUL_SUBWAY_API_KEY`(서울 열린데이터광장 실시간 지하철 인증키, 없으면 `/subway/arrivals`만 `503`) |
+| `access.sqlite3`, `tdata-usage.sqlite3` | 앱 인증 상태와 T Data 호출량을 재시작 후에도 유지                                                                                                                                                                                      |
 
 VM의 배포 기준 디렉터리는 `~/.local/share/live-ped-nav`다. [게이트웨이](./access_gateway.py)는 이 디렉터리에, [T Data 호출 제한 실행기](./run_budgeted_signals.py)는 팀 서버가 있는 `app` 디렉터리에 둔다. 두 서비스는 user systemd에 등록되어 있고, `linger`를 켜서 로그인 없이 부팅할 때 기동한다.
 
@@ -121,24 +121,6 @@ python3 --version   # 3.11 이상 (hashlib.file_digest)
 4. `roads_sha256 …`이 출력되면 정적 DB 자리에 새 DB를 넣고(기존 파일은 보관), `app/.env`에 `SEOUL_SUBWAY_API_KEY`를 추가한 뒤 두 서비스를 재시작한다.
 5. 확인: 내부 `/health` `200`, 공개 `/health` 무인증 `401`, 관리자 앱으로 경로·통행 상태 조회. 지하철은 앱 토큰으로 `/subway/arrivals?station=…`가 `200`(키 없으면 `503`).
 6. 원복: 백업한 코드·게이트웨이·정적 DB를 되돌리고 두 서비스를 재시작한다. 관측 DB는 그대로 사용할 수 있다.
-
-### 대화역 보행망 추가 (2026-12-06)
-
-GCP 운영 `~/live-ped-nav`의 정적 DB에 대화역 보행 링크 39개를 적용했다. 기존 링크 전 행이 같고 새 링크 ID가 모두 기존 최대 ID보다 큰 경우에 `server.walkability --allow-additive`로 정적 DB 교체 전에 관측 DB의 `roads_sha256`를 이전할 수 있다. 구 앱의 스냅샷 기본 응답은 이전 지문과 이전 범위의 링크를 제공한다. 새 관리자 앱은 `network_sha256` 쿼리로 새 지문의 스냅샷을 요청한다. 기존 3,263개 관측과 확정 링크 20개를 보존했다.
-
-배포 전에 운영 DB의 SQLite 백업 사본에서 지문 이전과 로컬 경로를 검증했다. 실제 운영에서 `/health`, 두 스냅샷, 사옥 앞 링크를 포함하는 213.1m 경로가 모두 HTTP 200을 반환했다. 서버 코드 두 파일, 이전 정적 DB, 적용 직전 관측 SQLite 백업은 `~/live-ped-nav/.daehwa-20261206/rollback.9pfdSAZ8`에 있다. 원복이 필요하면 세 자료를 함께 다루고, 적용 후 추가로 수신한 이벤트는 원복 전에 별도 백업해 보존한다.
-
-### 대화역 반경 300m 확장 (2026-12-06)
-
-기존 39개 링크를 보존하고 `1000040`–`1000133`을 추가했다. 정적 SQLite SHA-256은 `c45dedd65a18f461518b3a427f2c34eb838d00639a11e4dd63c23c377978b52d`이며 논리 보행망 지문은 `9044001ed15a3a064b2c70adb712421e40c3304a5dd97823754fa0ccaf721004`다. 관측 DB는 이전 두 보행망의 지문과 마지막 링크 ID를 보존한다. 지문을 생략한 요청은 첫 보행망을 사용하고, v5·v6 앱은 `network_sha256`으로 해당 범위를 요청한다.
-
-공개 `/health`, 세 보행망의 스냅샷과 새 링크 `1000040`을 지나는 233.6m 경로가 HTTP 200을 반환했다. 운영 관측 3,263건과 확정 링크 20개를 배포 직전 백업과 행 단위로 대조했다. 300m 배포 직전 정적 DB, 서버 코드와 관측 SQLite 백업은 `~/live-ped-nav/.daehwa-300m-20261206/rollback.vI1jbvJg`에 있다.
-
-### 대화역과 대화마을 골목길 확장 (2026-12-06)
-
-대화역 800m와 대화마을 500m에 링크 `1000134`–`1001640`을 추가했다. 정적 SQLite SHA-256은 `fc8eed78b12599ac94a2ea0608dfd5eb3862299f2752595ab57d846fc10e2e7e`이고 도로 지문은 `b231579d8ef694d73fd7c1a62675b39a164caefb6f84f6973fe2223a901b449d`다. `routing.py`는 정적 DB의 `road_junctions`에서 확인된 공통 정점 20곳을 읽는다. 기존 링크의 길이와 ID를 유지해 부분 통과에도 관측 판정이 적용된다.
-
-공개 `/health`, v4–v7 스냅샷 및 대화역에서 대화로156번길까지 1,466.3m 경로가 HTTP 200을 반환했다. 기존 관측 3,263건과 확정 상태 20건이 배포 직전과 일치한다. 정적 DB, `routing.py`, 관측 SQLite 백업은 `~/live-ped-nav/.daehwa-alleys-20261206/rollback.7AYS1pwF`에 있다.
 
 ## Windows에서 로컬 실행
 
