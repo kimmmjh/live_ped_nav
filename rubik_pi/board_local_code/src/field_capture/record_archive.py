@@ -65,6 +65,25 @@ class TestArchive:
         return {"records": [{**json.loads(metadata), "id": identity} for _, identity, metadata in visible],
                 "next_after": visible[-1][0] if len(rows) > self.SESSION_RECORD_PAGE_SIZE else None}
 
+    def session_photo_count(self, session_id):
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute("""SELECT count(*) FROM test_records
+                WHERE json_extract(metadata, '$.session_id') = ?""", (session_id,)).fetchone()[0]
+
+    def session_photos(self, session_id, batch=16):
+        """Yield (metadata, jpeg) for one session in capture order, a few photos at a time."""
+        after = 0
+        while True:
+            with closing(sqlite3.connect(self.path)) as db:
+                rows = db.execute("""SELECT sequence, id, metadata, jpeg FROM test_records
+                    WHERE json_extract(metadata, '$.session_id') = ? AND sequence > ?
+                    ORDER BY sequence LIMIT ?""", (session_id, after, batch)).fetchall()
+            for sequence, identity, metadata, jpeg in rows:
+                yield {**json.loads(metadata), "id": identity}, jpeg
+                after = sequence
+            if len(rows) < batch:
+                return
+
     def get(self, identity):
         with closing(sqlite3.connect(self.path)) as db:
             row = db.execute("SELECT metadata, jpeg FROM test_records WHERE id = ?", (identity,)).fetchone()

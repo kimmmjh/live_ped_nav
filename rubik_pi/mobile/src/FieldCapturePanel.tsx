@@ -8,6 +8,9 @@ import { modelBytes, modelDateText, modelErrors, phoneModelBundle, transferPhone
 import { ActionButton } from './ActionButton';
 import { BoardInstaller } from './BoardInstaller';
 import { CapturePreview } from './CapturePreview';
+import {
+  attachDemoSession, cancelDemoCamera, demoBusy, demoState, fetchBoardVideos, finishDemo, startDemoCamera, useDemoCapture,
+} from './demoCapture';
 import type { CaptureMonitor } from './useCaptureMonitor';
 import { color, radius, type, ui } from './uiTheme';
 
@@ -44,6 +47,7 @@ export function FieldCapturePanel({ capture, onOpenRecords }: {
   const acting = useRef(false);
   const automaticTransfer = useRef(false);
   const transfer = useRef<AbortController | null>(null);
+  const demo = useDemoCapture();
 
   useEffect(() => {
     const listener = AppState.addEventListener('change', next => setForeground(next === 'active'));
@@ -107,10 +111,25 @@ export function FieldCapturePanel({ capture, onOpenRecords }: {
     if (!connection) return;
     const id = status?.session_id;
     void perform(async () => {
+      const cameraMode = vehicleMode && vehicleSupported ? 'vehicle' : 'auto';
       if (id) {
-        await stopFieldCapture(connection, id);
+        try {
+          await stopFieldCapture(connection, id);
+        } finally {
+          if (demoState().sessionId === id) void finishDemo();
+        }
+      } else if (demo.enabled) {
+        // Demo captures are normal captures (uploaded to the server) with the rear camera recording alongside.
+        await startDemoCamera();
+        try {
+          const sessionId = await startFieldCapture(connection, false, cameraMode);
+          attachDemoSession(connection, sessionId, Boolean(status?.session_videos_supported));
+        } catch (failure) {
+          await cancelDemoCamera(failure instanceof Error ? failure.message : '촬영을 시작하지 못했습니다.');
+          throw failure;
+        }
       } else {
-        await startFieldCapture(connection, testMode, vehicleMode && vehicleSupported ? 'vehicle' : 'auto');
+        await startFieldCapture(connection, testMode, cameraMode);
       }
       reportStatus(connection, await getBoardStatus(connection));
     });
@@ -152,8 +171,11 @@ export function FieldCapturePanel({ capture, onOpenRecords }: {
   const connectionLabel = offline ? status ? '보드 연결 끊김' : '보드 연결 실패'
     : status ? '보드 연결됨' : '보드 연결 확인 중';
   const connectionColor = offline ? color.textError : status ? color.textSuccess : color.muted;
-  const captureAction = <Action label={busy ? '처리 중' : canStop ? '촬영 중지' : status?.state === 'stopping' ? '촬영 정리 중' : testMode ? '테스트 촬영 시작' : '촬영 시작'}
-    onPress={changeCapture} disabled={busy || (!canStart && !canStop) || (canStart && testMode && !status?.test_records_supported)} stop={canStop} />;
+  const demoMode = demo.enabled;
+  const captureAction = <Action label={busy ? '처리 중' : canStop ? '촬영 중지' : status?.state === 'stopping' ? '촬영 정리 중'
+    : demoMode ? '시연 촬영 시작' : testMode ? '테스트 촬영 시작' : '촬영 시작'}
+    onPress={changeCapture} disabled={busy || (!canStart && !canStop) || (canStart && (demoMode ? demoBusy(demo.phase)
+      : testMode && !status?.test_records_supported))} stop={canStop} />;
   const changeAddressAction = <Action label="보드 주소 변경" onPress={() => { setAddress(connection?.url ?? ''); setEditing(true); setError(null); }}
     secondary disabled={busy || Boolean(status?.session_id && !offline)} />;
 
@@ -225,7 +247,22 @@ export function FieldCapturePanel({ capture, onOpenRecords }: {
           <Action label={phoneModel.phase === 'error' || error ? '모델 설치 다시 시도' : '앱 모델 설치'}
             onPress={retryModel} disabled={busy || offline || Boolean(status?.session_id)} secondary />}
       </View>}
-      <View style={styles.mode}>
+      {(demoMode || demo.phase !== 'idle') && <View style={styles.model}>
+        <Text style={styles.label}>시연 영상</Text>
+        <Text style={styles.note} accessibilityLiveRegion="polite">{demo.message ?? (demoMode
+          ? '촬영을 시작하면 후면 카메라 녹화가 함께 시작돼요. 촬영을 멈추면 보드 판정 영상까지 사진 앱에 저장해요.'
+          : '시연 모드가 꺼져 있어요.')}</Text>
+        {demo.progress !== undefined && <View style={styles.progress} accessibilityRole="progressbar"
+          accessibilityValue={{ min: 0, max: 100, now: Math.round(demo.progress * 100) }}>
+          <View style={[styles.progressFill, { width: `${Math.round(demo.progress * 100)}%` }]} />
+        </View>}
+        {demo.saved.map(name => <Text key={name} style={styles.note}>저장됨 · {name}</Text>)}
+        {demoMode && status && !status.session_videos_supported && <Text style={styles.note}>
+          이 보드는 판정 영상을 만들지 못해요. 보드 서비스를 업데이트하면 보드 영상도 저장돼요.</Text>}
+        {demo.retryBoard && <Action label="보드 영상 다시 받기" onPress={() => void fetchBoardVideos()}
+          disabled={offline || Boolean(status?.session_id)} secondary />}
+      </View>}
+      {!demoMode && <View style={styles.mode}>
         <View style={styles.modeText}>
           <Text style={styles.label}>테스트 모드</Text>
           <Text style={styles.note}>{status && !status.test_records_supported
@@ -234,7 +271,7 @@ export function FieldCapturePanel({ capture, onOpenRecords }: {
         <Switch accessibilityLabel="테스트 모드" value={status?.session_id ? status.test_mode === true : testMode}
           trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface}
           onValueChange={setTestMode} disabled={busy || !canStart || !status?.test_records_supported} />
-      </View>
+      </View>}
       {status && <View style={styles.mode}>
         <View style={styles.modeText}>
           <Text style={styles.label}>차량 모드</Text>

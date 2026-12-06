@@ -81,7 +81,24 @@
         }
       ],
       "expo-secure-store",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "시연 촬영 때 휴대폰 후면 카메라로 영상을 녹화합니다.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "시연 영상을 사진 앱에 저장합니다.",
+          "savePhotosPermission": "시연 영상을 사진 앱에 저장합니다.",
+          "granularPermissions": ["video"]
+        }
+      ]
     ]
   }
 }

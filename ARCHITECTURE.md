@@ -117,6 +117,11 @@
 | `GET /v1/capture-sessions`, `/v1/test-sessions` | 일반·시험 촬영 세션 목록 |
 | `GET /v1/{capture\|test}-sessions/{id}/records`, `/v1/{capture\|test}-records/{id}` | 세션의 사진·위치·판정 |
 | `POST /v1/phone-model/{bundle}/part1·part2·prepare` | 앱에 든 판정 모델을 보드에 설치 |
+| `POST /v1/{capture\|test}-sessions/{id}/video` | 세션 사진으로 시연 영상 만들기 시작 → 202 `{state: building, photos_done, photo_count}`. 촬영 중이면 409 `capture_in_progress`, 다른 세션을 만드는 중이면 409 `video_busy` |
+| `GET /v1/{capture\|test}-sessions/{id}/video` | `{state: none·building·ready·error, photos_done?, photo_count, started_at_ms, ended_at_ms, frames, fps, files: {clean, overlay}}` |
+| `GET /v1/{capture\|test}-sessions/{id}/video/{clean\|overlay}.mp4` | 판정 사진을 촬영 시각대로 이은 H.264 MP4(1280×720, 10fps). `overlay`는 사진마다 판정·점수·시각 표시 |
+
+시연 모드(관리자 앱 설정의 "디버그" 묶음 스위치)는 일반 촬영과 함께 휴대폰 후면 카메라를 녹화하고, 촬영이 끝나면 위 영상 두 개를 받아 휴대폰 사진 앱의 `LivePedNav 시연` 앨범에 저장한다. 파일 이름의 시각이 각 영상의 시작 시각이다. 보드 영상은 보드에 최근 10개 세션만 남는다(`/var/lib/rubik-field-capture/session-videos`).
 
 새 보드 설치는 앱이 SSH(계정 비밀번호)로 설치 묶음(`rubik_pi/mobile/assets/board-setup/rubik-field-setup.bin`)을 보내 `install.sh`를 실행한다. [rubik_pi/board_setup/README.md](rubik_pi/board_setup/README.md)
 

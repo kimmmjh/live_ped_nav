@@ -21,6 +21,7 @@ from uuid import uuid4
 from .http_api import ApiError, JsonHandler, valid_token
 from .phone_models import BUNDLE_ID, PhoneModels
 from .record_archive import TestArchive
+from .session_video import SessionVideos
 from .vision import CAMERA_MODES, CameraStream, encode_jpeg, load_model, open_preview_camera, preview_jpeg
 
 
@@ -229,6 +230,8 @@ class CaptureBoard:
         self.outbox = outbox
         self.archive = TestArchive(outbox.path.with_name("field-tests.sqlite3"))
         self.capture_archive = TestArchive(outbox.path.with_name("field-captures.sqlite3"))
+        self.videos = SessionVideos(outbox.path.with_name("session-videos"),
+                                    {"capture": self.capture_archive, "test": self.archive})
         self.phone_models = PhoneModels(outbox.path.with_name("phone-models")) if getattr(config, "phone_model", False) else None
         # The default keeps the camera streaming for a session; tests pass a plain function.
         self.capture = capture or CameraStream()
@@ -320,7 +323,7 @@ class CaptureBoard:
                       "model_configured": bool(self.config.model or (phone_model and phone_model["phase"] == "ready")),
                       "test_records_supported": True, "test_sessions_supported": True,
                       "capture_sessions_supported": True, "capture_archive_error": self.capture_archive_error,
-                      "standby_preview_supported": True,
+                      "standby_preview_supported": True, "session_videos_supported": True,
                       "test_mode": self.test_mode if self.session else None,
                       "camera_modes": sorted(CAMERA_MODES), "camera_mode": self.camera_mode if self.session else None,
                       "frames": self.frame_count, "last": self.last, "error": self.error, "server_time_ms": now_ms(),
@@ -349,6 +352,12 @@ class CaptureBoard:
     def prepare_phone_model(self, bundle_id):
         with self.lock:
             self._available_phone_installer(bundle_id).start_prepare()
+
+    def request_video(self, kind, session_id):
+        with self.lock:
+            if self.session is not None:
+                raise ApiError(409, "capture_in_progress")  # keep the CPU for the running capture
+        return self.videos.request(kind, session_id)
 
     def get_preview(self):
         with self.lock:
@@ -523,6 +532,18 @@ def make_handler(board, token):
                 if record is None:
                     raise ApiError(404, "test_record_not_found")
                 self.respond(200, record)
+            elif video := re.fullmatch(r"/v1/(capture|test)-sessions/([0-9a-f]{32})/video(?:/(clean|overlay)\.mp4)?", path.path):
+                kind, session_id, variant = video.groups()
+                if variant and self.command == "GET":
+                    self.respond_file(board.videos.file(kind, session_id, variant), "video/mp4",
+                                      f"rubik-{kind}-{session_id}-{variant}.mp4")
+                elif variant:
+                    raise ApiError(404, "not_found")
+                elif self.command == "POST":
+                    self.read_json()
+                    self.respond(202, board.request_video(kind, session_id))
+                else:
+                    self.respond(200, board.videos.status(kind, session_id))
             elif self.command == "POST" and re.fullmatch(r"/v1/phone-model/[a-z0-9_]+/(part[12]|prepare)", self.path):
                 _, _, _, bundle_id, action = self.path.split("/")
                 if action == "prepare":

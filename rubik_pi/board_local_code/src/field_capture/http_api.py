@@ -3,7 +3,9 @@
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler
 import json
+import os
 import re
+import shutil
 
 
 def valid_token(value):
@@ -50,6 +52,19 @@ class JsonHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
+
+    def respond_file(self, path, content_type, filename):
+        """Stream a file that may be too large to hold in memory."""
+        with open(path, "rb") as source:
+            size = os.fstat(source.fileno()).st_size
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(size))
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            shutil.copyfileobj(source, self.wfile, 1 << 20)
 
     def do_GET(self):
         self._dispatch()

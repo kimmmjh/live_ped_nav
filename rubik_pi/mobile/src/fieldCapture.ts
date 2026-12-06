@@ -25,6 +25,8 @@ export type BoardStatus = {
   capture_archive_error?: boolean;
   // Boards that keep the camera open for a live preview while no session runs.
   standby_preview_supported?: boolean;
+  // Boards that turn a session's judged photos into videos (demo mode).
+  session_videos_supported?: boolean;
   // Camera exposure modes the board accepts at session start, and the running session's mode.
   camera_modes?: string[];
   camera_mode?: string | null;
@@ -325,6 +327,7 @@ export async function startFieldCapture(connection: BoardConnection, testMode = 
     await Promise.allSettled([stopPhoneLocation(session_id), request(connection, 'session/stop', { session_id })]);
     throw error;
   }
+  return session_id;
 }
 
 export async function stopFieldCapture(connection: BoardConnection, sessionId: string) {

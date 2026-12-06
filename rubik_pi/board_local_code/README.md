@@ -8,6 +8,7 @@
 | `src/field_capture/vision.py` | 카메라 제어와 판정 모델: `CascadeModel`(Mix35, CPU), `WalkwayModel`(두 단계 QNN), `load_model` |
 | `src/field_capture/phone_models.py` | 관리자 앱이 보내는 모델 묶음의 고정 ID·해시와 설치 준비 |
 | `src/field_capture/record_archive.py` | 테스트·일반 촬영 보관함 |
+| `src/field_capture/session_video.py` | 보관함 사진으로 시연 영상(원본·판정 표시 MP4) 만들기. OpenCV 내장 FFmpeg(H.264)과 Pillow·Noto Sans CJK 글꼴 사용 |
 | `src/field_capture/http_api.py` | API 오류 형식 |
 | `src/field_capture/receiver.py` | PC 시험용 관측 수신기(보드에는 설치하지 않음) |
 | `tests/test_field_capture.py` | 보드 코드 테스트 |

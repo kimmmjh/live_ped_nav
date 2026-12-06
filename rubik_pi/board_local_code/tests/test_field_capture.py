@@ -21,6 +21,8 @@ from urllib.request import Request, urlopen
 from src.field_capture.board import CaptureBoard, Outbox, StandbyPreview, make_handler, now_ms
 from src.field_capture import phone_models
 from src.field_capture.record_archive import TestArchive
+from src.field_capture import session_video
+from src.field_capture.session_video import SessionVideos, build_videos, frame_schedule, verdict_text
 from src.field_capture.receiver import Observations, make_handler as make_receiver
 from src.field_capture.vision import CameraStream, ExposureTuner, ShutterTuner, V4l2Controls, WalkwayModel
 
@@ -761,3 +763,208 @@ class FieldCaptureTest(unittest.TestCase):
                     self.assertNotIn("verdict", saved)
                 finally:
                     resumed.close()
+
+
+def archive_session(archive, session_id, times, verdict="blocked", jpeg=b"\xff\xd8photo\xff\xd9"):
+    for index, stamp in enumerate(times):
+        decision = None if verdict is None else {"model_version": "test", "verdict": verdict, "stage1": "assessable",
+                                                 "stage2": verdict, "stage1_score": 0.9, "stage2_score": 0.81}
+        archive.record({"board_id": "test-board", "session_id": session_id, "capture_kind": "normal",
+                        "captured_at_ms": stamp, "location": None, "decision_status": "available" if decision else
+                        "model_unconfigured", "decision": decision}, jpeg if not callable(jpeg) else jpeg(index))
+
+
+def fake_builder(frames, total, outputs, progress, release=None):
+    frames = list(frames)
+    if release is not None:
+        release.wait(3)
+    for variant, path in outputs.items():
+        Path(path).write_bytes(f"{variant}:{len(frames)}:{total}".encode())
+    progress(len(frames))
+    return len(frames) * 5
+
+
+class SessionVideoTest(unittest.TestCase):
+    def wait_for(self, videos, kind, session_id, state="ready"):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            status = videos.status(kind, session_id)
+            if status["state"] == state:
+                return status
+            time.sleep(0.01)
+        self.fail(f"video did not become {state}: {videos.status(kind, session_id)}")
+
+    def test_schedule_keeps_real_time_without_rounding_drift(self):
+        times = [index * 470 for index in range(300)]
+        counts = frame_schedule(times)
+        self.assertEqual(len(counts), 300)
+        self.assertEqual(sum(counts), round(300 * 470 * session_video.FPS / 1000))
+        start = 0
+        for index, count in enumerate(counts):
+            self.assertLessEqual(abs(start - index * 470 * session_video.FPS / 1000), 1)
+            start += count
+        # Fast photos still appear once, a long pause is shortened and the last photo keeps a short hold.
+        self.assertEqual(frame_schedule([0, 50, 60_050, 60_100]), [1, 299, 1, 3])
+        self.assertEqual(frame_schedule([]), [])
+        self.assertEqual(frame_schedule([5]), [20])
+
+    def test_overlay_text_describes_each_decision(self):
+        def record(decision, status="available"):
+            return {"decision": decision, "decision_status": status}
+        self.assertEqual(verdict_text(record({"verdict": "blocked", "stage2_score": 0.934}))[:2], ("불가", "점수 0.93"))
+        self.assertEqual(verdict_text(record({"verdict": "passable", "stage2_score": 0.7}))[0], "원활")
+        self.assertEqual(verdict_text(record({"verdict": "hold", "reason": "unassessable"}))[:2],
+                         ("보류", "판정할 수 없는 장면"))
+        self.assertEqual(verdict_text(record(None, "model_unconfigured"))[:2], ("판정 없음", "모델 미설정"))
+
+    def test_build_once_report_progress_busy_and_prune_old_sessions(self):
+        with TemporaryDirectory() as temp:
+            archive = TestArchive(Path(temp) / "archive.sqlite3")
+            first, second = "a" * 32, "b" * 32
+            archive_session(archive, first, [1_000, 1_500, 2_000])
+            archive_session(archive, second, [5_000])
+            release = Event()
+            built = []
+
+            def builder(frames, total, outputs, progress):
+                built.append(total)
+                return fake_builder(frames, total, outputs, progress, release)
+
+            videos = SessionVideos(Path(temp) / "videos", {"capture": archive, "test": archive}, builder=builder)
+            self.assertEqual(videos.status("capture", first), {"state": "none"})
+            self.assertEqual(videos.request("capture", first)["photo_count"], 3)
+            self.assertEqual(videos.status("capture", first)["state"], "building")
+            self.assertEqual(videos.request("capture", first)["state"], "building")
+            with self.assertRaises(session_video_api_error()) as busy:
+                videos.request("capture", second)
+            self.assertEqual(busy.exception.code, "video_busy")
+            release.set()
+            ready = self.wait_for(videos, "capture", first)
+            self.assertEqual((ready["photo_count"], ready["started_at_ms"], ready["ended_at_ms"], ready["frames"]),
+                             (3, 1_000, 2_000, 15))
+            self.assertEqual(videos.file("capture", first, "overlay").read_bytes(), b"overlay:3:3")
+            self.assertEqual(videos.request("capture", first)["state"], "ready")
+            self.assertEqual(built, [3])
+            with self.assertRaises(session_video_api_error()) as missing:
+                videos.request("capture", "c" * 32)
+            self.assertEqual(missing.exception.status, 404)
+            with self.assertRaises(session_video_api_error()):
+                videos.file("capture", second, "clean")
+            with patch.object(session_video, "KEEP_SESSIONS", 1):
+                videos.request("capture", second)
+                self.wait_for(videos, "capture", second)
+            self.assertEqual(videos.status("capture", first), {"state": "none"})
+            self.assertEqual(sorted(path.name for path in (Path(temp) / "videos").iterdir()),
+                             sorted([f"capture-{second}.json", f"capture-{second}-clean.mp4", f"capture-{second}-overlay.mp4"]))
+
+    def test_encoder_failure_is_reported_and_can_be_retried(self):
+        with TemporaryDirectory() as temp:
+            archive = TestArchive(Path(temp) / "archive.sqlite3")
+            session_id = "d" * 32
+            archive_session(archive, session_id, [1_000, 1_400])
+            failures = [RuntimeError("no encoder")]
+
+            def builder(frames, total, outputs, progress):
+                if failures:
+                    raise failures.pop()
+                return fake_builder(frames, total, outputs, progress)
+
+            videos = SessionVideos(Path(temp) / "videos", {"capture": archive, "test": archive}, builder=builder)
+            videos.request("capture", session_id)
+            failed = self.wait_for(videos, "capture", session_id, "error")
+            self.assertEqual(failed["error"], "video_encoder_unavailable")
+            self.assertEqual(list((Path(temp) / "videos").glob("*.mp4")), [])
+            videos.request("capture", session_id)
+            self.wait_for(videos, "capture", session_id)
+
+    def test_board_api_builds_and_streams_session_videos(self):
+        with TemporaryDirectory() as temp:
+            outbox = Outbox(Path(temp) / "outbox.sqlite3", None, None)
+            config = argparse.Namespace(board_id="test-board", device="fake", interval=0.05,
+                                        model=Path("unused.json"), phone_timeout=10, max_accuracy=25,
+                                        max_fix_age_ms=3000, camera_yaw_deg=90)
+            board = CaptureBoard(config, outbox, capture=capture, encode_preview=lambda _: b"preview",
+                                 model_loader=lambda _: StubModel(), encode_photo=lambda _: b"photo")
+            board.videos.builder = fake_builder
+            session_id = "e" * 32
+            archive_session(board.capture_archive, session_id, [10_000, 10_500])
+            try:
+                with serve(make_handler(board, CONTROL_TOKEN)) as base:
+                    path = f"capture-sessions/{session_id}/video"
+                    self.assertTrue(call(base, "status")[1]["session_videos_supported"])
+                    self.assertEqual(call(base, path)[1], {"state": "none"})
+                    with self.assertRaises(HTTPError) as early:
+                        call(base, f"{path}/clean.mp4")
+                    self.assertEqual(early.exception.code, 404)
+                    with self.assertRaises(HTTPError) as denied:
+                        call(base, path, {}, token="wrong")
+                    self.assertEqual(denied.exception.code, 401)
+                    code, accepted = call(base, path, {})
+                    self.assertEqual((code, accepted["photo_count"]), (202, 2))
+                    self.wait_for(board.videos, "capture", session_id)
+                    ready = call(base, path)[1]
+                    self.assertEqual((ready["state"], ready["started_at_ms"], ready["files"]["clean"]["bytes"]),
+                                     ("ready", 10_000, len(b"clean:2:2")))
+                    self.assertEqual(call(base, f"{path}/clean.mp4"), (200, b"clean:2:2"))
+                    self.assertEqual(call(base, f"{path}/overlay.mp4"), (200, b"overlay:2:2"))
+                    for bad in (f"{path}/raw.mp4", f"test-sessions/{session_id}/video/clean.mp4"):
+                        with self.assertRaises(HTTPError) as missing:
+                            call(base, bad)
+                        self.assertEqual(missing.exception.code, 404)
+                    started = call(base, "session/start", {})[1]["session_id"]
+                    with self.assertRaises(HTTPError) as running:
+                        call(base, f"test-sessions/{session_id}/video", {})
+                    self.assertEqual(running.exception.code, 409)
+                    board.stop(started)
+                    self.wait_until_idle(board)
+            finally:
+                board.close()
+                outbox.close()
+
+    def wait_until_idle(self, board):
+        deadline = time.monotonic() + 3
+        while board.status()["state"] != "idle":
+            if time.monotonic() > deadline:
+                self.fail("capture did not stop")
+            time.sleep(0.01)
+
+    def test_real_encoder_writes_both_videos_in_real_time(self):
+        try:
+            import cv2
+            import numpy as np
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("OpenCV and Pillow are installed on the board")
+        with TemporaryDirectory() as temp:
+            archive = TestArchive(Path(temp) / "archive.sqlite3")
+            session_id = "f" * 32
+
+            def photo(index):
+                image = np.full((1080, 1920, 3), (40 + index * 60, 90, 160), np.uint8)
+                return cv2.imencode(".jpg", image)[1].tobytes()
+
+            archive_session(archive, session_id, [0, 500, 1_000], jpeg=photo)
+            videos = SessionVideos(Path(temp) / "videos", {"capture": archive, "test": archive})
+            try:
+                session_video.open_writer(Path(temp) / "probe.mp4").release()
+            except RuntimeError:
+                self.skipTest("this OpenCV build has no H.264 writer")
+            videos.request("capture", session_id)
+            ready = self.wait_for(videos, "capture", session_id)
+            self.assertEqual(ready["frames"], 15)
+            frames = {}
+            for variant in session_video.VARIANTS:
+                reader = cv2.VideoCapture(str(videos.file("capture", session_id, variant)))
+                self.assertEqual(reader.get(cv2.CAP_PROP_FRAME_COUNT), 15)
+                self.assertEqual((reader.get(cv2.CAP_PROP_FRAME_WIDTH), reader.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+                                 (1280, 720))
+                frames[variant] = reader.read()[1]
+                reader.release()
+            # The verdict box changes the top-left corner of the overlay video only.
+            corner = (slice(40, 90), slice(50, 120))
+            self.assertGreater(abs(frames["overlay"][corner].astype(int) - frames["clean"][corner].astype(int)).mean(), 20)
+
+
+def session_video_api_error():
+    from src.field_capture.http_api import ApiError
+    return ApiError

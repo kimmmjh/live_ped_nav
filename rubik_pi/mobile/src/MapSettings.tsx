@@ -6,6 +6,7 @@ import { ApiCallCounter } from './ApiCallCounter';
 import { FieldCapturePanel } from './FieldCapturePanel';
 import { FieldTestRecords } from './FieldTestRecords';
 import { fieldCaptureSupported, type BoardConnection } from './fieldCapture';
+import { demoBusy, setDemoEnabled, useDemoCapture } from './demoCapture';
 import { ActionButton } from './ActionButton';
 import { color, radius, type, ui } from './uiTheme';
 import type { PreferenceLevel, RoutePreferences } from './routePreferences';
@@ -55,13 +56,15 @@ export function MapSettings({
       .start(() => onClose());
   };
   const close = records ? () => setRecords(null) : fieldOpen ? () => setFieldOpen(false) : dismiss;
+  const demo = useDemoCapture();
   return <Modal transparent animationType="none" onRequestClose={close}>
     <KeyboardAvoidingView style={styles.backdrop} behavior={fieldOpen && Platform.OS === 'ios' ? 'padding' : undefined}>
       <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="설정 닫기" onPress={dismiss} />
       <Animated.View style={[styles.sheet, records && styles.archiveSheet, { transform: [{ translateY: offset }] }]}
         accessibilityViewIsModal>
         <View style={styles.header}>
-          <Text accessibilityRole="header" style={styles.title}>{records ? '촬영 보관함' : fieldOpen ? '현장 촬영' : '설정'}</Text>
+          <Text accessibilityRole="header" style={styles.title}>
+            {records ? '촬영 보관함' : fieldOpen ? '현장 촬영' : '설정'}</Text>
           <ActionButton variant="ghost" label={fieldOpen ? '뒤로' : '닫기'}
             accessibilityLabel={records ? '현장 촬영으로 돌아가기' : fieldOpen ? '설정으로 돌아가기' : '설정 닫기'} onPress={close} />
         </View>
@@ -88,6 +91,15 @@ export function MapSettings({
             <Text style={styles.label}>현장 촬영</Text>
             <Text style={styles.closeText}>열기</Text>
           </Pressable>}
+          <Text accessibilityRole="header" style={styles.section}>디버그</Text>
+          {fieldCaptureSupported && <View style={styles.row}>
+            <View style={styles.description}>
+              <Text style={styles.label}>시연 모드</Text>
+              <Text style={styles.note}>현장 촬영 때 휴대폰 후면 카메라를 함께 녹화하고, 촬영이 끝나면 보드 판정 영상(원본·판정 표시)과 함께 사진 앱에 저장해요.</Text>
+            </View>
+            <Switch accessibilityLabel="시연 모드" value={demo.enabled} onValueChange={setDemoEnabled} disabled={demoBusy(demo.phase)}
+              trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />
+          </View>}
           <View style={styles.row}>
             <View style={styles.description}>
               <Text style={styles.label}>도보 안내 테스트 모드</Text>
@@ -134,6 +146,7 @@ const styles = StyleSheet.create({
   description: { flex: 1 },
   label: type.label,
   note: { ...type.note, marginTop: 4 },
+  section: { ...type.note, marginTop: 6, marginLeft: 4 },
   fieldButton: { ...ui.card, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 14 },
   counter: { ...ui.card, padding: 14 },
   preferences: { ...ui.card, padding: 14, gap: 6 },

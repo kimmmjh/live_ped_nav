@@ -15,7 +15,7 @@ from pathlib import Path
 import tarfile
 
 HERE = Path(__file__).resolve().parent
-BOARD_FILES = ("board.py", "http_api.py", "phone_models.py", "record_archive.py", "vision.py")
+BOARD_FILES = ("board.py", "http_api.py", "phone_models.py", "record_archive.py", "session_video.py", "vision.py")
 README = """RUBIK Pi 3 현장 촬영 설치 묶음 ({name})
 
 1. 이 파일을 보드로 복사한다 (PC PowerShell 예):

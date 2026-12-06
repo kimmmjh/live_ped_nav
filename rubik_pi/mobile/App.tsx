@@ -12,6 +12,7 @@ import { intersectionCrosswalks, intersectionCrosswalkSignals } from "./src/seou
 import { loadCrosswalkMapLinks } from "./src/crosswalkMapLinks";
 import { crosswalkSignalColor } from "./src/CrosswalkSignalLegend";
 import { MapSettings } from "./src/MapSettings";
+import { DemoCameraLayer } from "./src/DemoCameraLayer";
 import { WalkabilityLegend, walkabilityAppearance } from "./src/WalkabilityLegend";
 import { useWalkability, useWalkabilityPreference } from "./src/useWalkability";
 import { useCaptureMonitor } from "./src/useCaptureMonitor";
@@ -635,6 +636,7 @@ function WalkMap() {
           { bottom: 24 }, pressed && ui.pressed]}>
         <Image source={require("./assets/signal-marker.png")} style={styles.signalToggleIcon} resizeMode="contain" />
       </Pressable>}
+      <DemoCameraLayer status={capture.status} />
       {settingsOpen && <MapSettings capture={capture} openCapture={captureFromMap} showMapDetails={showMapDetails} showWalkability={showWalkability}
         onChangeWalkability={value => {
           setShowWalkability(value);
