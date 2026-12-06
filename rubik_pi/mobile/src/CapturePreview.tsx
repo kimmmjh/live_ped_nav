@@ -74,7 +74,6 @@ export function CapturePreview({ connection, ready, online, active, live = false
         onLoad={() => setFrames(current => current.layers[index] === uri && current.front !== index
           ? { ...current, front: index as 0 | 1 } : current)} />)}
     </View>}
-    {live && <Text style={type.note}>촬영 전 카메라 방향과 초점을 확인하세요.</Text>}
     {message && <Text style={type.note}>{message}</Text>}
   </View>;
 }

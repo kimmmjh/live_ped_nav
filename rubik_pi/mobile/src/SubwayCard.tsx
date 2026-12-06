@@ -57,7 +57,7 @@ export function SubwayCard({ station, result, selection, onSelect, now, distance
       </Pressable>}
     </View>
     {selection && <Text style={type.label}>{selection.label}</Text>}
-    {!result ? <Text style={type.body}>열차 조회 중…</Text> : result.error ? <Text style={type.body}>{result.error}</Text> :
+    {!result ? <Text style={type.body}>열차 조회 중…</Text> : result.error ? <Text style={type.note}>도착 정보를 불러오지 못했어요</Text> :
       !selection ? <>
         <Text style={type.label}>어느 방면으로 타세요?</Text>
         <View style={styles.choices}>{result.directions.map(direction => <Pressable key={direction.id} accessibilityRole="button"

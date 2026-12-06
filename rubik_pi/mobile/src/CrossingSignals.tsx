@@ -26,26 +26,35 @@ export function CrossingSignals({ crossings, responses, counts, enabled, now, on
   enabled: boolean;
   now: number; onSelect: (crossing: RouteCrossing) => void;
 }) {
+  const labels = crossings.map(crossing => {
+    const id = crossing.intersection?.id ?? '';
+    return crossingLabel(crossing, responses[id], now, counts[id], enabled);
+  });
+  const shared = labels.length > 1 && labels.every(label => label === labels[0]) ? labels[0] : null;
   return <View style={styles.panel}>
-    <Text style={styles.note}>경로 횡단보도</Text>
-    {!crossings.length ? <Text style={styles.note}>이 경로에서 보행등이 확인된 횡단보도가 없습니다.</Text> :
+    <Text numberOfLines={1} style={styles.note}>
+      {crossings.length ? `경로 횡단보도 ${crossings.length}곳${enabled && shared ? ' · ' + shared : ''}` : '보행등이 있는 횡단보도 없음'}</Text>
+    {crossings.length > 0 &&
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         {crossings.map((crossing, index) => {
-          const id = crossing.intersection?.id ?? '';
           return <Pressable key={crossing.key} accessibilityRole="button"
           style={({ pressed }) => [styles.card, pressed && ui.pressed]}
           onPress={() => onSelect(crossing)}>
           <Text numberOfLines={1} style={styles.name}>{index + 1}. {crossing.facilityName || crossing.intersection?.name || '횡단보도'}</Text>
-          <Text style={styles.value}>{crossingLabel(crossing, responses[id], now, counts[id], enabled)}</Text>
+          {enabled && !shared && <Text numberOfLines={1} style={labels[index].includes('녹색') ? [styles.live, styles.green]
+            : labels[index].includes('적색') ? [styles.live, styles.red] : styles.status}>{labels[index]}</Text>}
         </Pressable>; })}
       </ScrollView>}
   </View>;
 }
 const styles = StyleSheet.create({
-  panel: { ...ui.card, ...ui.floating, padding: 10, marginBottom: 8 },
-  note: { ...type.note, fontSize: 12, marginBottom: 5 },
-  card: { width: 190, padding: 8, marginRight: 8, borderRadius: radius.control, backgroundColor: color.canvas,
-    borderColor: color.border, borderWidth: 1 },
-  name: type.note,
-  value: { ...type.label, ...type.number, fontSize: 14, marginTop: 2 },
+  panel: { paddingTop: 4 },
+  note: { ...type.section, marginBottom: 8 },
+  card: { minWidth: 120, maxWidth: 200, minHeight: 44, justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 12,
+    marginRight: 8, borderRadius: radius.control, borderWidth: 1, borderColor: color.controlBorder },
+  name: type.label,
+  status: { ...type.note, marginTop: 2 },
+  live: { ...type.label, ...type.number, marginTop: 2 },
+  green: { color: color.textSuccess },
+  red: { color: color.textError },
 });

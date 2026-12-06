@@ -52,7 +52,7 @@ export function GpsMapIndicator({ fix }: { fix: Fix }) {
 
 const styles = StyleSheet.create({
   marker: { width: markerSize, height: markerSize, justifyContent: 'center', alignItems: 'center' },
-  dot: { width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: color.surface, backgroundColor: blue },
+  dot: { width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: '#ffffff', backgroundColor: blue },
   directionBorder: {
     position: 'absolute', top: 1, width: 0, height: 0,
     borderLeftWidth: 6, borderRightWidth: 6, borderBottomWidth: 9,

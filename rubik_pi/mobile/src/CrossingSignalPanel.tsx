@@ -1,6 +1,6 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { ActionButton } from './ActionButton';
+import { IconButton } from './Icon';
 import { CrosswalkSignalLegend } from './CrosswalkSignalLegend';
 import { crossingLabel } from './CrossingSignals';
 import type { RouteCrossing } from './routeCrossings';
@@ -22,9 +22,10 @@ export function CrossingSignalPanel({ crossing, response, count, now, enabled, s
   const tint = label.includes('녹색') ? color.textSuccess : label.includes('적색') ? color.textError : color.muted;
 
   return <View style={styles.panel}>
+    <View style={ui.handle} />
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>{crossing.facilityName || crossing.intersection?.name || '횡단보도 신호'}</Text>
-      <ActionButton variant="ghost" label="닫기" accessibilityLabel="횡단보도 신호 닫기" onPress={onClose} />
+      <IconButton name="close" label="횡단보도 신호 닫기" onPress={onClose} />
     </View>
     {showMapSignals && <CrosswalkSignalLegend />}
     <ScrollView style={styles.details}>
@@ -40,7 +41,7 @@ export function CrossingSignalPanel({ crossing, response, count, now, enabled, s
 }
 
 const styles = StyleSheet.create({
-  panel: { ...ui.card, ...ui.floating, position: 'absolute', bottom: 16, left: 12, right: 12, padding: 16, gap: 6 },
+  panel: { ...ui.sheet, position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16, paddingBottom: 32, gap: 6 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   title: { ...type.title, flex: 1 },
   signal: { ...type.title, ...type.number, marginVertical: 4 },

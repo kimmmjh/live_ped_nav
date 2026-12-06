@@ -3,22 +3,23 @@ import { Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp,
 import { color, radius, type } from './uiTheme';
 
 const tones = {
-  primary: { backgroundColor: color.accent, text: color.surface },
+  primary: { backgroundColor: color.accentFill, text: color.onAccent },
   secondary: { backgroundColor: color.tint, text: color.text },
+  tonal: { backgroundColor: color.accentTint, text: color.accent },
   ghost: { backgroundColor: 'transparent', text: color.text },
-  destructive: { backgroundColor: color.error, text: color.surface },
+  destructive: { backgroundColor: color.error, text: color.onAccent },
 };
 
-type Props = Pick<PressableProps, 'accessibilityLabel' | 'onPress' | 'disabled'> & {
+type Props = Pick<PressableProps, 'accessibilityLabel' | 'onPress' | 'disabled' | 'hitSlop'> & {
   label: string;
   variant?: keyof typeof tones;
   style?: StyleProp<ViewStyle>;
 };
 
-export function ActionButton({ label, variant = 'primary', disabled, accessibilityLabel, onPress, style }: Props) {
+export function ActionButton({ label, variant = 'primary', disabled, accessibilityLabel, onPress, style, hitSlop }: Props) {
   const tone = tones[variant];
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel}
-    accessibilityState={{ disabled: !!disabled }} onPress={onPress} disabled={disabled}
+    accessibilityState={{ disabled: !!disabled }} onPress={onPress} disabled={disabled} hitSlop={hitSlop}
     style={[styles.button, { backgroundColor: tone.backgroundColor }, style, disabled && styles.disabled]}>
     {({ pressed }) => <>
       {pressed && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.pressOverlay]} />}

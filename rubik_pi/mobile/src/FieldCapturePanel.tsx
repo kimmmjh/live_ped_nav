@@ -27,7 +27,8 @@ function locationStatus(status: BoardStatus) {
   if (!fix) return '측정 대기';
   const seconds = Math.max(0, Math.round((status.server_time_ms - fix.timestamp_ms) / 1000));
   const accuracy = fix.accuracy_m === null ? '정확도 미확인' : `오차 반경 ${Math.round(fix.accuracy_m)}m`;
-  return `${seconds}초 전 · ${accuracy}`;
+  const age = seconds < 60 ? `${seconds}초 전` : seconds < 3600 ? `${Math.floor(seconds / 60)}분 전` : `${Math.floor(seconds / 3600)}시간 전`;
+  return `${age} · ${accuracy}`;
 }
 
 export function FieldCapturePanel({ capture, onOpenRecords }: {
@@ -269,7 +270,7 @@ export function FieldCapturePanel({ capture, onOpenRecords }: {
             ? '보드 서비스 업데이트가 필요합니다.' : '사진·GPS·판정을 세션에 저장해요.'}</Text>
         </View>
         <Switch accessibilityLabel="테스트 모드" value={status?.session_id ? status.test_mode === true : testMode}
-          trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface}
+          trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.onAccent}
           onValueChange={setTestMode} disabled={busy || !canStart || !status?.test_records_supported} />
       </View>}
       {status && <View style={styles.mode}>
@@ -280,7 +281,7 @@ export function FieldCapturePanel({ capture, onOpenRecords }: {
             : '보드 서비스 업데이트가 필요합니다.'}</Text>
         </View>
         <Switch accessibilityLabel="차량 모드" value={status.session_id ? status.camera_mode === 'vehicle' : vehicleMode}
-          trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface}
+          trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.onAccent}
           onValueChange={setVehicleMode} disabled={busy || !canStart || !vehicleSupported} />
       </View>}
       {!status?.session_id && captureAction}

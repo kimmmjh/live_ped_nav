@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ActionButton } from './ActionButton';
+import { IconButton } from './Icon';
 import { CrossingChoiceGuide } from './CrossingChoiceGuide';
 import { NavigationSignals } from './NavigationSignals';
 import { usePaceNotice } from './PaceNotice';
@@ -169,7 +170,7 @@ export function WalkingGuide({
     <View style={styles.banner} accessibilityLiveRegion="polite">
       <View style={styles.iconBox}>
         {rerouting || (!valid && !error)
-          ? <ActivityIndicator color={color.surface} />
+          ? <ActivityIndicator color={color.onAccent} />
           : <Text style={styles.icon}>{arrived ? '✓' : turn?.icon ?? '↑'}</Text>}
       </View>
       <View style={styles.bannerText}>
@@ -180,12 +181,13 @@ export function WalkingGuide({
     </View>
     <View style={styles.bottom} pointerEvents="box-none">
       <View style={styles.controls}>
-        <ActionButton variant="secondary" style={styles.mapButton} label="전체 경로" onPress={onOverview} />
-        <ActionButton variant={following ? 'primary' : 'secondary'} style={following ? styles.followingButton : styles.mapButton}
-          label={testing ? '가상 위치' : '내 위치'} accessibilityLabel="현재 위치 따라가기" onPress={onFollow} />
-        <ActionButton variant="secondary" style={styles.mapButton} label="설정" onPress={onSettings} />
+        <IconButton name="zoom-out-map" label="전체 경로 보기" style={styles.mapButton} onPress={onOverview} />
+        <IconButton name="navigation" label={testing ? '가상 위치 따라가기' : '현재 위치 따라가기'}
+          color={following ? color.onAccent : color.accent} style={following ? styles.followingButton : styles.mapButton} onPress={onFollow} />
+        <IconButton name="settings" label="설정 열기" style={styles.mapButton} onPress={onSettings} />
       </View>
       <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
+        <View style={[ui.handle, styles.handle]} />
         {testModeEnabled && <>
           <View style={styles.testRow}>
             <Text style={styles.testLabel}>{testing ? 'GPS 테스트 모드' : '안내 테스트'}</Text>
@@ -216,9 +218,8 @@ export function WalkingGuide({
         <View style={styles.stats}>
           <View style={styles.stat}><Text style={styles.value}>{arrived ? '도착' : eta ? eta.minutes + '분' : '—'}</Text><Text style={type.note}>예상 소요</Text></View>
           <View style={styles.stat}><Text style={styles.value}>{arrived ? '0m' : remaining === null ? '—' : formatDistance(remaining)}</Text><Text style={type.note}>남은 거리</Text></View>
-          <View style={styles.stat}><Text style={styles.value}>{speed === null ? '—' : speed.toFixed(1)}</Text><Text style={type.note}>최근 1분 평균 · m/s</Text></View>
+          <View style={styles.stat}><Text style={styles.value}>{speed === null ? '—' : <>{speed.toFixed(1)}<Text style={styles.unit}> m/s</Text></>}</Text><Text style={type.note}>평균 속도</Text></View>
         </View>
-        {eta?.estimated && !arrived && <Text style={type.note}>평균 보행 속도로 예상한 시간이에요.</Text>}
         {along !== null && progress && progress.total > 0 && <View style={styles.track}>
           <View style={[styles.fill, { width: Math.min(100, along / progress.total * 100) + '%' } as { width: `${number}%` }]} />
         </View>}
@@ -235,7 +236,7 @@ export function WalkingGuide({
         <View style={styles.actions}>
           {!arrived && <ActionButton variant="secondary" disabled={!valid || rerouting} style={styles.action}
             label={rerouting ? '다시 찾는 중…' : '다시 찾기'} onPress={() => { if (valid) void reroute(fix, true); }} />}
-          <ActionButton onPress={onStop} style={styles.action} label={arrived ? '안내 완료' : '안내 종료'} />
+          <ActionButton variant={arrived ? 'primary' : 'destructive'} onPress={onStop} style={styles.action} label={arrived ? '안내 완료' : '안내 종료'} />
         </View>
       </ScrollView>
     </View>
@@ -243,24 +244,26 @@ export function WalkingGuide({
 }
 
 const styles = StyleSheet.create({
-  banner: { ...ui.card, ...ui.floating, position: 'absolute', top: 60, left: 12, right: 12,
-    padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  iconBox: { width: 52, height: 52, borderRadius: radius.control,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: color.accent },
-  icon: { ...type.title, fontSize: 30, lineHeight: 36, color: color.surface },
+  banner: { ...ui.card, ...ui.floating, position: 'absolute', top: 56, left: 12, right: 12,
+    padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: radius.sheet },
+  iconBox: { width: 56, height: 56, borderRadius: radius.control,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: color.accentFill },
+  icon: { ...type.title, fontSize: 30, lineHeight: 36, color: color.onAccent },
   bannerText: { flex: 1 },
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0, maxHeight: '65%' },
   controls: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, paddingHorizontal: 12, marginBottom: 8 },
-  mapButton: { ...ui.card, ...ui.floating, backgroundColor: color.surface },
-  followingButton: { ...ui.floating, backgroundColor: color.accent },
-  sheet: { backgroundColor: color.surface, borderColor: color.border, borderTopWidth: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
-  sheetContent: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 32, gap: 8 },
+  mapButton: { ...ui.fab },
+  followingButton: { ...ui.fab, backgroundColor: color.accentFill },
+  sheet: { ...ui.sheet },
+  sheetContent: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 32, gap: 8 },
+  handle: { marginBottom: 2 },
   testRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   testLabel: { ...type.label, color: color.warning },
   testControls: { gap: 6 },
   stats: { flexDirection: 'row', gap: 8 },
   stat: { flex: 1 },
   value: { ...type.title, ...type.number },
+  unit: { fontSize: 14, fontWeight: '600', color: color.muted },
   track: { height: 4, backgroundColor: color.controlBorder, borderRadius: 2 },
   fill: { height: 4, borderRadius: 2, backgroundColor: color.route },
   actions: { flexDirection: 'row', gap: 8 },

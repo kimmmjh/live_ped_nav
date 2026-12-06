@@ -5,7 +5,7 @@ import type { Intersection } from "./intersections";
 import { timedSignal, nextPollMs, type Snapshot } from "./signalTiming";
 import { intersectionReference } from './seoulSignalReference';
 import { SignalReference } from './SignalReference';
-import { ActionButton } from "./ActionButton";
+import { IconButton } from "./Icon";
 import { CrosswalkSignalLegend } from './CrosswalkSignalLegend';
 import { StatusTag } from "./StatusTag";
 import { color, radius, type, ui } from "./uiTheme";
@@ -94,9 +94,10 @@ export function SignalPanel({ intersection, signal, showMapSignals, onClose }: {
 
   return (
     <View style={styles.panel}>
+      <View style={ui.handle} />
       <View style={styles.header}>
         <Text style={styles.title}>{intersection.name}</Text>
-        <ActionButton label="닫기" variant="ghost" accessibilityLabel="신호 정보 닫기" onPress={onClose} />
+        <IconButton name="close" label="신호 정보 닫기" onPress={onClose} />
       </View>
       <Text style={styles.note}>itstId: {intersection.id}</Text>
       {showMapSignals && <CrosswalkSignalLegend />}
@@ -123,9 +124,7 @@ export function SignalPanel({ intersection, signal, showMapSignals, onClose }: {
 }
 
 const styles = StyleSheet.create({
-  panel: { ...ui.floating, position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: color.surface,
-    padding: 16, paddingBottom: 72, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card,
-    borderTopWidth: 1, borderColor: color.border },
+  panel: { ...ui.sheet, position: "absolute", bottom: 0, left: 0, right: 0, padding: 16, paddingTop: 10, paddingBottom: 72 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   title: { ...type.title, flex: 1 },
   note: { ...type.note, ...type.number, marginVertical: 4 },

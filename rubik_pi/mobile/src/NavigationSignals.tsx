@@ -35,9 +35,9 @@ export function NavigationSignals({crossings,responses,counts,cycles,enabled,alo
           <View style={styles.header}><Text style={styles.small}>{index===0?'다음 신호등':`${index+1}번째 신호등`} · {formatDistance(distance)}</Text>
             {current && <Text style={styles.badge}>{response?.data?.mock?'모의':'실시간'}</Text>}</View>
           <Text numberOfLines={1} style={styles.name}>{crossing.facilityName||crossing.intersection?.name||'횡단보도'}
-            {crossing.direction ? ' · API ' + crossing.direction.toUpperCase() : ''}</Text>
-          <Text style={[styles.signal,{color:tint}]}>{current?`${current.status==='red'?'적색':'녹색'} · ${Math.ceil(current.remaining)}초`:
-            !crossing.direction?'시설 방향 배정 미확인':!enabled?'테스트 모드에서 신호 조회':response?.error?'신호 조회 오류':'최신 보행 신호 미확인'}</Text>
+            {enabled && crossing.direction ? ' · API ' + crossing.direction.toUpperCase() : ''}</Text>
+          {(current||enabled)&&<Text style={[styles.signal,{color:tint}]}>{current?`${current.status==='red'?'적색':'녹색'} · ${Math.ceil(current.remaining)}초`:
+            !crossing.direction?'시설 방향 배정 미확인':!enabled?'테스트 모드에서 신호 조회':response?.error?'신호 조회 오류':'최신 보행 신호 미확인'}</Text>}
           {wait!==null&&<Text style={styles.wait}>{wait===0?'평균 속도로 도착 시 대기 없음 예상':`평균 속도로 도착 시 약 ${formatEstimatedWait(wait)} 대기 예상`}</Text>}
           {index === 0 && <ActionButton variant="secondary" style={styles.skip} label="이 횡단보도 건너뛰기" onPress={() => onSkip(crossing.key)} />}
         </View>;

@@ -4,9 +4,9 @@ import { color, radius, type } from './uiTheme';
 
 const tones = {
   neutral: { color: color.text, backgroundColor: color.tint },
-  positive: { color: color.surface, backgroundColor: color.success },
-  danger: { color: color.surface, backgroundColor: color.error },
-  warning: { color: color.accent, backgroundColor: color.warningBadge },
+  positive: { color: color.onAccent, backgroundColor: color.success },
+  danger: { color: color.onAccent, backgroundColor: color.error },
+  warning: { color: color.text, backgroundColor: color.warningBadge },
 };
 
 export function StatusTag({ label, tone = 'neutral' }: { label: string; tone?: keyof typeof tones }) {

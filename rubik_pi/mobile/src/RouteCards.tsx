@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { remainingMinutes } from './navigation';
 import { RouteSlopeProfile } from './RouteSlopeProfile';
 import type { WalkingRoute } from './useWalkingRoute';
 import { color, radius, type, ui } from './uiTheme';
@@ -29,11 +30,11 @@ function routeLabel(route: WalkingRoute, index: number) {
 }
 
 function walkabilitySummary(route: WalkingRoute) {
-  if (!route.walkability) return null;
+  if (!route.walkability?.length) return null;
   const blocked = route.walkability.filter(link => link.status === 'blocked').length;
   const passable = route.walkability.length - blocked;
   const labels = [passable ? `통행 가능 ${passable}구간` : '', blocked ? `통행 불가 ${blocked}구간` : ''].filter(Boolean);
-  return { label: labels.join(' · ') || '이 경로에 확인된 통행 정보 없음', blocked: blocked > 0 };
+  return { label: labels.join(' · '), blocked: blocked > 0 };
 }
 
 export function RouteCards({ routes, selectedIndex, onSelect, notes = [], signalPositions }: {
@@ -44,7 +45,7 @@ export function RouteCards({ routes, selectedIndex, onSelect, notes = [], signal
   const { width } = useWindowDimensions();
   const viewport = width;
   // Extend the rail to the screen edges while keeping the active card centered.
-  const sideInset = routes.length > 1 ? 36 : 12;
+  const sideInset = routes.length > 1 ? 32 : 16;
   const cardWidth = viewport - sideInset * 2;
   const stride = cardWidth + 12;
   const summaries = routes.map(walkabilitySummary);
@@ -53,7 +54,7 @@ export function RouteCards({ routes, selectedIndex, onSelect, notes = [], signal
     const index = Math.max(0, Math.min(routes.length - 1, Math.round(offset / stride)));
     if (index !== selectedIndex) onSelect(index);
   };
-  return <View style={{ marginHorizontal: -12 }}>
+  return <View style={{ marginHorizontal: -16 }}>
     <ScrollView key={width} ref={scroll} style={{ height: summaries.some(Boolean) ? 226 : 200, flexGrow: 0 }} horizontal showsHorizontalScrollIndicator={false}
       snapToInterval={stride} snapToAlignment="start" decelerationRate="fast" disableIntervalMomentum
       contentContainerStyle={{ paddingHorizontal: sideInset, paddingVertical: 4 }}
@@ -71,7 +72,10 @@ export function RouteCards({ routes, selectedIndex, onSelect, notes = [], signal
           selectedIndex === index && styles.active, pressed && ui.pressed]}>
         <View style={styles.header}><Text style={styles.label}>경로 {index + 1}</Text>
           <Text numberOfLines={2} style={[styles.badge, selectedIndex === index && styles.activeBadge]}>{routeLabel(route, index)}</Text></View>
-        <Text style={styles.distance}>{route.distance_m >= 1000 ? `${(route.distance_m / 1000).toFixed(2)} km` : `${Math.round(route.distance_m)} m`}</Text>
+        <View style={styles.summary}>
+          <Text style={styles.time}>{remainingMinutes(route.distance_m, null).minutes}<Text style={styles.unit}>분</Text></Text>
+          <Text style={styles.distance}>{route.distance_m >= 1000 ? `${(route.distance_m / 1000).toFixed(2)} km` : `${Math.round(route.distance_m)} m`}</Text>
+        </View>
         <RouteSlopeProfile elevation={route.elevation} signals={signalPositions?.[index]} />
         {summaries[index] && <Text style={[styles.walkability, summaries[index].blocked && styles.blocked]}>{summaries[index].label}</Text>}
       </Pressable>)}
@@ -83,14 +87,17 @@ export function RouteCards({ routes, selectedIndex, onSelect, notes = [], signal
   </View>;
 }
 const styles = StyleSheet.create({
-  card: { ...ui.card, minHeight: 112, padding: 16, borderWidth: 2 },
+  card: { ...ui.card, minHeight: 112, padding: 16, borderWidth: 2, borderColor: color.controlBorder },
   active: { borderColor: color.accent, backgroundColor: color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   label: type.label,
   badge: { ...type.label, flexShrink: 1, color: color.muted, fontSize: 12, backgroundColor: color.tint, overflow: 'hidden',
     paddingHorizontal: 8, borderRadius: radius.pill },
-  activeBadge: { color: color.text },
-  distance: { ...type.title, ...type.number, fontSize: 29, lineHeight: 40, marginTop: 6 },
+  activeBadge: { color: color.accent, backgroundColor: color.accentTint },
+  summary: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 4 },
+  time: { ...type.headline, ...type.number, fontSize: 30, lineHeight: 40 },
+  unit: { fontSize: 18, fontWeight: '600' },
+  distance: { ...type.body, ...type.number, color: color.muted, fontSize: 15 },
   walkability: { ...type.note, marginTop: 4 },
   blocked: { color: color.textError, fontWeight: '700' },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, paddingVertical: 8 },

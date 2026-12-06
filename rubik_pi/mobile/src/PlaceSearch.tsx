@@ -4,7 +4,7 @@ import { Alert, BackHandler, InputAccessoryView, Keyboard, KeyboardAvoidingView,
 
 import { currentLocationPlace } from "./currentLocation";
 import { ActionButton } from "./ActionButton";
-import { LocateIcon, PinIcon } from "./Icons";
+import { Icon, IconButton } from "./Icon";
 import { forgetPlace, loadRecentPlaces, rememberPlace } from "./recentPlaces";
 import { routeHistoryKey, type RouteHistoryEntry } from "./routeHistory";
 import { color, radius, type, ui } from "./uiTheme";
@@ -122,21 +122,22 @@ export function PlaceSearch({
   return <><View style={styles.panel}>
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>길 찾기</Text>
-      {hasEndpoint && <ActionButton label="초기화" variant="ghost" accessibilityLabel="출발지와 도착지 지우기"
-        onPress={() => { open(null); onClear(); }} style={styles.headerButton} />}
-      <ActionButton label="닫기" variant="ghost" accessibilityLabel="길 찾기 닫기" onPress={close} style={styles.headerButton} />
+      {hasEndpoint && <IconButton name="refresh" label="출발지와 도착지 지우기" onPress={() => { open(null); onClear(); }} />}
+      <IconButton name="close" label="길 찾기 닫기" onPress={close} />
     </View>
     <View style={styles.endpoints}>
       <View style={styles.endpointColumn}>
+        <View pointerEvents="none" style={styles.connector} />
         {(["origin", "destination"] as const).map(key => {
           const place = key === "origin" ? origin : destination;
           return <Pressable key={key} accessibilityRole="button" accessibilityState={{ expanded: target === key }}
             accessibilityLabel={`${endpointName[key]} ${place ? place.name : "선택 안 됨"}, 눌러서 변경`}
             onPress={() => open(target === key ? null : key)}
-            style={({ pressed }) => [styles.endpoint, target === key && styles.active, pressed && ui.pressed]}>
+            style={({ pressed }) => [styles.endpoint, pressed && ui.pressed]}>
+            {key === "destination" && <View style={styles.endpointDivider} />}
             <View style={[styles.endpointDot, key === "destination" && styles.destinationDot]} />
             <Text style={styles.label}>{key === "origin" ? "출발" : "도착"}</Text>
-            <Text numberOfLines={1} style={[styles.name, !place && styles.placeholder]}>
+            <Text numberOfLines={1} style={[styles.name, !place && styles.placeholder, target === key && styles.activeName]}>
               {place?.name || (key === "origin" && originPending ? "내 위치 확인 중…" : `${endpointName[key]} 선택`)}
             </Text>
           </Pressable>;
@@ -145,7 +146,7 @@ export function PlaceSearch({
       <Pressable accessibilityRole="button" accessibilityLabel="출발지와 도착지 바꾸기"
         disabled={!hasEndpoint} onPress={() => { open(null); onSwap(); }}
         style={({ pressed }) => [styles.swap, pressed && ui.pressed, !hasEndpoint && styles.disabled]}>
-        <Text style={[styles.swapIcon, !hasEndpoint && styles.disabledIcon]}>⇅</Text>
+        <Icon name="swap-vert" size={24} color={hasEndpoint ? color.accent : color.disabled} />
       </Pressable>
     </View>
     {target && <>
@@ -162,22 +163,23 @@ export function PlaceSearch({
         <Pressable accessibilityRole="button" accessibilityLabel={`${endpointName[target]}를 내 위치로 설정`}
           disabled={loading} onPress={() => void selectCurrentLocation()}
           style={({ pressed }) => [styles.shortcut, pressed && ui.pressed, loading && styles.disabled]}>
-          <LocateIcon size={20} />
+          <Icon name="my-location" size={18} color={color.accent} />
           <Text style={styles.shortcutText}>내 위치</Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={`지도에서 ${endpointName[target]} 선택`}
           disabled={loading} onPress={() => { const endpoint = target; open(null); onPickOnMap(endpoint); }}
           style={({ pressed }) => [styles.shortcut, pressed && ui.pressed, loading && styles.disabled]}>
-          <PinIcon size={14} />
+          <Icon name="place" size={18} color={color.accent} />
           <Text style={styles.shortcutText}>지도에서 선택</Text>
         </Pressable>
       </View>
       {!!message && <Text style={styles.message}>{message}</Text>}
       <ScrollView style={styles.results} keyboardShouldPersistTaps="handled">
         {results.map((place, index) => <Pressable key={index} accessibilityRole="button"
-          style={({ pressed }) => [styles.result, pressed && ui.pressed]}
+          style={({ pressed }) => [styles.result, styles.iconRow, pressed && ui.pressed]}
           onPress={() => chooseResult(target, place)}>
-          <Text style={styles.name}>{place.name}</Text><Text style={styles.address}>{place.address}</Text>
+          <Icon name="place" size={20} color={color.muted} />
+          <View style={styles.resultText}><Text style={styles.name}>{place.name}</Text><Text style={styles.address}>{place.address}</Text></View>
         </Pressable>)}
         {!results.length && !query.trim() && !loading && history.length > 0 && <>
           <View style={styles.historyHeader}>
@@ -191,13 +193,15 @@ export function PlaceSearch({
           {history.map(entry => <Pressable key={routeHistoryKey(entry)} accessibilityRole="button"
             accessibilityLabel={entry.origin.name + '에서 ' + entry.destination.name + '까지 경로 검색'}
             onPress={() => { Keyboard.dismiss(); onHistorySelect(entry); }}
-            style={({ pressed }) => [styles.result, pressed && ui.pressed]}>
+            style={({ pressed }) => [styles.result, styles.iconRow, pressed && ui.pressed]}>
+            <Icon name="history" size={20} color={color.muted} />
             <Text numberOfLines={2} style={styles.name}>{entry.origin.name} → {entry.destination.name}</Text>
           </Pressable>)}
         </>}
         {!results.length && !query.trim() && !loading && recent.length > 0 && <>
           <Text style={styles.sectionTitle}>최근 장소</Text>
           {recent.map(place => <View key={`${place.name}:${place.latitude}:${place.longitude}`} style={styles.recentRow}>
+            <View style={styles.recentIcon}><Icon name="place" size={20} color={color.muted} /></View>
             <Pressable accessibilityRole="button" accessibilityLabel={`최근 장소 ${place.name}을 ${endpointName[target]}로 설정`}
               style={({ pressed }) => [styles.recentPlace, pressed && ui.pressed]} onPress={() => chooseResult(target, place)}>
               <Text numberOfLines={1} style={styles.name}>{place.name}</Text>
@@ -205,7 +209,7 @@ export function PlaceSearch({
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={`최근 장소 ${place.name} 지우기`}
               style={({ pressed }) => [styles.recentRemove, pressed && ui.pressed]} onPress={() => setRecent(forgetPlace(place))}>
-              <Text style={styles.recentRemoveText}>×</Text>
+              <Icon name="close" size={18} color={color.muted} />
             </Pressable>
           </View>)}
         </>}
@@ -219,31 +223,34 @@ export function PlaceSearch({
   </>;
 }
 const styles = StyleSheet.create({
-  panel: { ...ui.card, ...ui.floating, position: "absolute", top: 60, left: 12, right: 12, padding: 10 },
+  panel: { ...ui.card, ...ui.floating, position: "absolute", top: 56, left: 12, right: 12, padding: 12, borderRadius: radius.sheet },
   header: { flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 6 },
   title: { ...type.title, flex: 1, paddingLeft: 4 },
   headerButton: { paddingHorizontal: 10 },
   endpoints: { flexDirection: "row", gap: 8, alignItems: "center" },
-  endpointColumn: { flex: 1, minWidth: 0, gap: 6 },
-  endpoint: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10,
-    backgroundColor: color.canvas, borderWidth: 1, borderColor: color.border, borderRadius: radius.control },
-  active: { borderColor: color.accent, backgroundColor: color.tint },
-  endpointDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.success },
+  endpointColumn: { flex: 1, minWidth: 0, borderRadius: radius.control, backgroundColor: color.canvas, overflow: "hidden" },
+  // Vertical line between the origin and destination dots.
+  connector: { position: "absolute", left: 16, top: 30, bottom: 30, width: 2, borderRadius: 1, backgroundColor: color.controlBorder },
+  endpoint: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 },
+  // Starts at the label so the dots and the connector stay uninterrupted.
+  endpointDivider: { position: "absolute", top: 0, left: 30, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: color.controlBorder },
+  activeName: { color: color.accent },
+  endpointDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: color.success },
   destinationDot: { backgroundColor: color.error },
   label: { ...type.note, fontWeight: "500", width: 28 },
   name: { ...type.label, fontWeight: "600", flex: 1 },
   placeholder: { color: color.muted, fontWeight: "400" },
-  swap: { width: 44, height: 44, borderRadius: radius.control, backgroundColor: color.tint, alignItems: "center", justifyContent: "center" },
+  swap: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   swapIcon: { fontSize: 22, color: color.accent },
   disabledIcon: { color: color.disabled },
   disabled: { opacity: 0.55 },
   row: { flexDirection: "row", gap: 8, alignItems: "center" },
   query: { marginTop: 10 },
-  input: { ...ui.input, minWidth: 0, flex: 1, borderColor: color.accent },
+  input: { ...ui.input, minWidth: 0, flex: 1, backgroundColor: color.canvas, borderColor: color.canvas },
   shortcuts: { marginTop: 8 },
   shortcut: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
-    paddingVertical: 8, paddingHorizontal: 10, borderRadius: radius.control, backgroundColor: color.tint },
-  shortcutText: { ...type.label, color: color.accent },
+    paddingVertical: 8, paddingHorizontal: 12, borderRadius: radius.pill, borderWidth: 1, borderColor: color.controlBorder },
+  shortcutText: { ...type.label, color: color.text },
   sectionTitle: { ...type.note, fontWeight: "500", marginTop: 10, marginBottom: 2, paddingHorizontal: 8 },
   recentRow: { flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.border },
   historyHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
@@ -255,6 +262,9 @@ const styles = StyleSheet.create({
   androidBar: { position: "absolute", bottom: 0, left: 0, right: 0 },
   results: { maxHeight: 210 },
   result: { minHeight: 48, paddingVertical: 10, paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.border },
+  iconRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  resultText: { flex: 1, minWidth: 0 },
+  recentIcon: { paddingLeft: 8 },
   address: { ...type.note, marginTop: 2 },
   message: { ...type.note, marginTop: 8, padding: 8, backgroundColor: color.canvas, borderRadius: radius.control },
 });

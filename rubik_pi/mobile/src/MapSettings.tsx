@@ -7,7 +7,7 @@ import { FieldCapturePanel } from './FieldCapturePanel';
 import { FieldTestRecords } from './FieldTestRecords';
 import { fieldCaptureSupported, type BoardConnection } from './fieldCapture';
 import { demoBusy, setDemoEnabled, useDemoCapture } from './demoCapture';
-import { ActionButton } from './ActionButton';
+import { Icon, IconButton } from './Icon';
 import { color, radius, type, ui } from './uiTheme';
 import type { PreferenceLevel, RoutePreferences } from './routePreferences';
 import type { CaptureMonitor } from './useCaptureMonitor';
@@ -62,55 +62,45 @@ export function MapSettings({
       <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="설정 닫기" onPress={dismiss} />
       <Animated.View style={[styles.sheet, records && styles.archiveSheet, { transform: [{ translateY: offset }] }]}
         accessibilityViewIsModal>
+        <View style={ui.handle} />
         <View style={styles.header}>
+          {fieldOpen && <IconButton name="arrow-back" label={records ? '현장 촬영으로 돌아가기' : '설정으로 돌아가기'} onPress={close} />}
           <Text accessibilityRole="header" style={styles.title}>
             {records ? '촬영 보관함' : fieldOpen ? '현장 촬영' : '설정'}</Text>
-          <ActionButton variant="ghost" label={fieldOpen ? '뒤로' : '닫기'}
-            accessibilityLabel={records ? '현장 촬영으로 돌아가기' : fieldOpen ? '설정으로 돌아가기' : '설정 닫기'} onPress={close} />
+          {!fieldOpen && <IconButton name="close" label="설정 닫기" onPress={close} />}
         </View>
         {records ? <FieldTestRecords connection={records.connection} /> : fieldOpen
-          ? <FieldCapturePanel capture={capture} onOpenRecords={connection => setRecords({ connection })} /> : <ScrollView contentContainerStyle={styles.content}>
+          ? <FieldCapturePanel capture={capture} onOpenRecords={connection => setRecords({ connection })} /> : <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+          <Text accessibilityRole="header" style={[styles.section, styles.firstSection]}>지도</Text>
+          <View style={styles.group}>
           <View style={styles.row}>
             <View style={styles.description}>
-              <Text style={styles.label}>신호등·보행로 보기</Text>
-              <Text style={styles.note}>경로 주변 신호등은 항상 표시돼요.</Text>
+              <Text style={styles.label}>모든 신호등·보행로 표시</Text>
             </View>
             <Switch accessibilityLabel="일반 신호등과 보행로 표시" value={showMapDetails} onValueChange={onChangeMapDetails}
-              trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />
+              trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.onAccent} />
           </View>
-          <View style={styles.row}>
+          <View style={[styles.row, styles.divided]}>
             <View style={styles.description}>
-              <Text style={styles.label}>보행로 통행 상태</Text>
-              <Text style={styles.note}>서버에 기록된 통행 가능·불가 구간을 지도에 표시해요.</Text>
+              <Text style={styles.label}>통행 가능·불가 구간 표시</Text>
             </View>
             <Switch accessibilityLabel="보행로 통행 상태 표시" value={showWalkability} onValueChange={onChangeWalkability}
-              trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />
+              trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.onAccent} />
           </View>
-          {fieldCaptureSupported && <Pressable accessibilityRole="button"
-            style={({ pressed }) => [styles.fieldButton, pressed && ui.pressed]} onPress={() => setFieldOpen(true)}>
-            <Text style={styles.label}>현장 촬영</Text>
-            <Text style={styles.closeText}>열기</Text>
-          </Pressable>}
-          <Text accessibilityRole="header" style={styles.section}>디버그</Text>
-          {fieldCaptureSupported && <View style={styles.row}>
-            <View style={styles.description}>
-              <Text style={styles.label}>시연 모드</Text>
-              <Text style={styles.note}>현장 촬영 때 휴대폰 후면 카메라를 함께 녹화하고, 촬영이 끝나면 보드 판정 영상(원본·판정 표시)과 함께 사진 앱에 저장해요.</Text>
-            </View>
-            <Switch accessibilityLabel="시연 모드" value={demo.enabled} onValueChange={setDemoEnabled} disabled={demoBusy(demo.phase)}
-              trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />
-          </View>}
-          <View style={styles.row}>
-            <View style={styles.description}>
-              <Text style={styles.label}>도보 안내 테스트 모드</Text>
-              <Text style={styles.note}>경로에서 시설별 신호를 조회하고 안내에서 가상 GPS로 시험해요. 확대한 지도에 원본 횡단보도 점을 표시해요(주황: 보행로 후보 있음, 분홍: 없음).</Text>
-            </View>
-            <Switch accessibilityLabel="도보 안내 테스트 모드" value={testModeEnabled} onValueChange={onChangeTestMode}
-              trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.surface} />
           </View>
-          <View style={styles.preferences}>
-            <Text accessibilityRole="header" style={type.label}>추천 경로 선호도</Text>
-            <Text style={type.note}>설정을 바꾸면 현재 출발지와 도착지로 경로를 다시 찾아요.</Text>
+          {fieldCaptureSupported && <>
+            <Text accessibilityRole="header" style={styles.section}>현장 촬영</Text>
+            <Pressable accessibilityRole="button"
+              style={({ pressed }) => [styles.group, styles.fieldButton, pressed && ui.pressed]} onPress={() => setFieldOpen(true)}>
+              <View style={styles.description}>
+                <Text style={styles.label}>RUBIK Pi 보드 연결·촬영</Text>
+
+              </View>
+              <Icon name="chevron-right" size={24} color={color.disabled} />
+            </Pressable>
+          </>}
+          <Text accessibilityRole="header" style={styles.section}>추천 경로 선호도</Text>
+          <View style={[styles.group, styles.preferences]}>
             {preferenceLabels.map(([key, label]) => <View key={key} style={styles.preference}>
               <Text style={type.label}>{label}</Text>
               <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.segments}>
@@ -126,33 +116,61 @@ export function MapSettings({
             </View>)}
             {preferencesError && <Text accessibilityRole="alert" style={type.note}>{preferencesError}</Text>}
           </View>
-          <View style={styles.counter}><ApiCallCounter /></View>
-          <Text style={type.note}>경사 데이터는 지형 고도 기반 추정치입니다. Mapzen Terrain Tiles · USGS</Text>
+          <Text accessibilityRole="header" style={styles.section}>디버그</Text>
+          <View style={styles.group}>
+          {fieldCaptureSupported && <View style={styles.row}>
+            <View style={styles.description}>
+              <Text style={styles.label}>시연 모드</Text>
+              <Text style={styles.note}>후면 카메라·보드 판정 영상을 사진 앱에 저장</Text>
+            </View>
+            <Switch accessibilityLabel="시연 모드" value={demo.enabled} onValueChange={setDemoEnabled} disabled={demoBusy(demo.phase)}
+              trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.onAccent} />
+          </View>}
+          <View style={[styles.row, fieldCaptureSupported && styles.divided]}>
+            <View style={styles.description}>
+              <Text style={styles.label}>도보 안내 테스트 모드</Text>
+              <Text style={styles.note}>시설별 신호 조회, 가상 GPS, 원본 횡단보도 점</Text>
+            </View>
+            <Switch accessibilityLabel="도보 안내 테스트 모드" value={testModeEnabled} onValueChange={onChangeTestMode}
+              trackColor={{ false: color.switchOff, true: color.accent }} thumbColor={color.onAccent} />
+          </View>
+          </View>
+          <Text accessibilityRole="header" style={styles.section}>API 사용량</Text>
+          <View style={[styles.group, styles.counter]}><ApiCallCounter /></View>
+          <Text style={styles.footnote}>경사 데이터는 지형 고도 기반 추정치입니다. Mapzen Terrain Tiles · USGS</Text>
         </ScrollView>}
       </Animated.View>
     </KeyboardAvoidingView>
   </Modal>;
 }
+// Flat full-width rows on the sheet surface; sections are split by thick canvas bands.
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: color.scrim, justifyContent: 'flex-end' },
-  sheet: { ...ui.floating, backgroundColor: color.surface, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card,
-    borderTopWidth: 1, borderColor: color.border, padding: 16, paddingBottom: 40, maxHeight: '80%' },
+  sheet: { ...ui.sheet, padding: 16, paddingTop: 10, paddingBottom: 40, maxHeight: '85%' },
   archiveSheet: { height: '92%', maxHeight: '92%', paddingBottom: 28 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 },
-  title: { ...type.title, flexShrink: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 8, minHeight: 44 },
+  title: { ...type.title, flex: 1 },
   closeText: { ...type.label, color: color.accent },
-  content: { gap: 10 },
-  row: { ...ui.card, flexDirection: 'row', gap: 12, alignItems: 'center', padding: 14 },
+  scroll: { marginHorizontal: -16 },
+  content: { gap: 8, paddingBottom: 8, paddingHorizontal: 16 },
+  group: { marginHorizontal: -16 },
+  row: { minHeight: 56, flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 12, paddingHorizontal: 16 },
+  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.controlBorder },
+  chevron: { fontSize: 26, lineHeight: 28, color: color.disabled },
   description: { flex: 1 },
   label: type.label,
-  note: { ...type.note, marginTop: 4 },
-  section: { ...type.note, marginTop: 6, marginLeft: 4 },
-  fieldButton: { ...ui.card, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 14 },
-  counter: { ...ui.card, padding: 14 },
-  preferences: { ...ui.card, padding: 14, gap: 6 },
-  preference: { gap: 6, marginTop: 6 },
-  segments: { flexDirection: 'row', gap: 4, backgroundColor: color.canvas, borderRadius: radius.control, padding: 3 },
-  segment: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control - 2 },
-  segmentSelected: { backgroundColor: color.accent },
-  segmentSelectedText: { color: color.surface },
+  note: { ...type.note, marginTop: 2 },
+  section: { ...type.section, marginHorizontal: -16, paddingHorizontal: 16, paddingTop: 16, marginTop: 8,
+    borderTopWidth: 8, borderTopColor: color.canvas },
+  firstSection: { borderTopWidth: 0, marginTop: 0, paddingTop: 0 },
+  footnote: { ...type.note, marginTop: 4, marginHorizontal: 4 },
+  fieldButton: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 16 },
+  counter: { padding: 16 },
+  preferences: { padding: 16, gap: 16 },
+  preference: { gap: 8 },
+  segments: { flexDirection: 'row', gap: 4, backgroundColor: color.canvas, borderRadius: radius.control, padding: 4 },
+  segment: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control - 4 },
+  segmentSelected: { backgroundColor: color.raised, shadowColor: '#0b1a33', shadowOpacity: 0.12, shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 }, elevation: 2 },
+  segmentSelectedText: { color: color.accent, fontWeight: '700' },
 });
