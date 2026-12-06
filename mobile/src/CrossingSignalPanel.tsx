@@ -17,7 +17,6 @@ export function CrossingSignalPanel({ crossing, response, count, cycles, now, on
       <Pressable accessibilityRole="button" accessibilityLabel="횡단보도 신호 닫기" onPress={onClose} style={styles.close}><Text>닫기</Text></Pressable>
     </View>
     {crossing.intersection && <Text style={styles.note}>itstId: {crossing.intersection.id}</Text>}
-    <Text style={styles.note}>↑ 북쪽 · 지도와 같은 방향</Text>
     <Text style={styles.direction}>{direction.label} · {direction.axis}</Text>
     <Text style={[styles.signal, { color: label.includes('녹색') ? '#15803d' : label.includes('적색') ? '#b91c1c' : '#475569' }]}>{label}</Text>
     {!crossing.intersection && <Text style={styles.note}>시설 이름과 위치에 대응하는 T-Data 교차로를 확정하지 못했습니다.</Text>}

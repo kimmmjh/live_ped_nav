@@ -8,10 +8,10 @@ export function routePollingIds(crossings:RouteCrossing[],responses:Record<strin
   const ids=new Set<string>();
   for(const crossing of crossings) {
     const id=crossing.intersection?.id;
-    if(!id) continue;
+    if(!id || (crossing.referenceDirection===null && crossing.signalFacilityCount!==1)) continue;
     const direction=crossingDirection(crossing,responses[id]?.data,counts[id]);
     const cycle=direction?cycles[`${id}:${direction}`]:undefined;
-    const complete=cycle?.redSeconds!==undefined&&cycle.greenSeconds!==undefined&&cycle.phaseStartedAt!==undefined;
+    const complete=cycle?.redSeconds!==undefined&&cycle.greenSeconds!==undefined&&cycle.phaseStartedAt!==undefined&&!cycle.verification;
     if(complete) continue;
     if(invalidOnly) {
       const data=responses[id]?.data;

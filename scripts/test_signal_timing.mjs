@@ -63,7 +63,8 @@ assert.deepEqual(observedPhase(oversizedRed,rejected,1),{status:'red',remaining:
 assert.equal(observedPhase(oversizedRed,rejected,31),null);
 const permissive={...signal,raw_state:'permissive-Movement-Allowed',remaining_seconds:9,status:'permissive'};
 assert.equal(isInvalidSignalData(permissive,snapshot),false);
-assert.deepEqual(observedPhase(permissive,snapshot,2),{status:'permissive',remaining:7});
+assert.deepEqual(observedPhase({...permissive,remaining_seconds:null},snapshot,2),{status:'green',remaining:null});
+assert.deepEqual(observedPhase(permissive,snapshot,2),{status:'green',remaining:7});
 
 assert.equal(transitionColor(signal,snapshot,0,2999,2000),null);
 assert.deepEqual(transitionColor(signal,snapshot,0,16000,2000),{status:'red',remaining:null});

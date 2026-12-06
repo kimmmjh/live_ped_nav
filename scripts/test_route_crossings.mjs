@@ -5,7 +5,7 @@ import ts from '../mobile/node_modules/typescript/lib/typescript.js';
 const source = readFileSync(new URL('../mobile/src/routeCrossings.ts', import.meta.url), 'utf8');
 const matches = JSON.parse(readFileSync(new URL('../mobile/assets/intersection_signal_matches.json', import.meta.url),'utf8'));
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
-  .replace("import signalMatches from '../assets/intersection_signal_matches.json';", `const signalMatches = ${JSON.stringify(matches)};`)
+  .replace("'../assets/crosswalk_axes.json'",JSON.stringify(new URL('../mobile/assets/crosswalk_axes.json',import.meta.url).href)+" with { type: 'json' }").replace("import signalMatches from '../assets/intersection_signal_matches.json';", `const signalMatches = ${JSON.stringify(matches)};`)
   .replace("'./walkingGuidance'", JSON.stringify(pathToFileURL(new URL('../mobile/src/walkingGuidance.ts', import.meta.url).pathname).href));
 const { clockwiseDirection, routeCrossings, crossingDirection, crossingMatch, groupSignalCrossings, uniqueSignalMarkers } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const center = [126.94, 37.57];
@@ -141,23 +141,24 @@ assert.equal(yangji[0].hasSignal,true);
 assert.equal(yangji[0].intersection.id,'245');
 console.log('Yangji Building: actual 4.78m facility offset is included at 5m');
 assert.ok(crossings[0].crossingLengthMeters > 10, 'Tagged full crossing geometry supplies length');
-assert.equal(yangji[0].crossingLengthMeters, undefined, 'Facility direction tangent must never supply crossing length');
+assert.ok(yangji[0].crossingLengthMeters>15 && yangji[0].crossingLengthMeters<30,'Use the physical face span for the Yangji crossing');
 assert.equal(groupSignalCrossings([crossings[0],crossings[0]],{[crossings[0].intersection.id]:{data:eastSignal}})[0].crossingLengthMeters,undefined,'Ambiguous grouped geometry does not provide a length');
 
 // Ibis Hotel has two identical named catalog points. Only the verified ID should win.
 const ibisCatalog = JSON.parse(readFileSync(new URL('../mobile/assets/intersections.json',import.meta.url),'utf8')).locations;
 const ibisPoint=[127.0574534076128,37.50533343884295];
-const ibisRoute={coordinates:[[ibisPoint[0]-.0001,ibisPoint[1]],[ibisPoint[0]+.0001,ibisPoint[1]]],crosswalks:[],crosswalk_candidates:[{
+const ibisRoute={coordinates:[[127.057341235,37.505279618],[127.057585075,37.505361665]],crosswalks:[],crosswalk_candidates:[{
   id:'06-0000009615',longitude:ibisPoint[0],latitude:ibisPoint[1],intersection_name:'이비스호텔',has_signal:1,along_m:8,status:'unverified'
 }]};
 const ibisCrossing=routeCrossings(ibisRoute,ibisCatalog)[0];
 assert.equal(ibisCrossing.intersection.id,'4165','Verified live-signal ID resolves the duplicate hotel records');
 assert.equal(ibisCrossing.hasSignal,true);
-assert(crossingDirection(ibisCrossing,{signals:[{direction:'et',raw_state:'stop-And-Remain'},{direction:'wt',raw_state:'stop-And-Remain'}]}),'Matched hotel crossing can resolve the returned direction');
+assert.equal(crossingDirection(ibisCrossing,{signals:[{direction:'et',raw_state:'stop-And-Remain'},{direction:'wt',raw_state:'stop-And-Remain'}]}),undefined,'Known site does not establish the hotel crossing direction');
+const legacyIbis={...ibisRoute,crosswalk_candidates:[{...ibisRoute.crosswalk_candidates[0],id:'unreferenced-ibis'}],coordinates:[ibisRoute.coordinates[0],ibisPoint]};
 const extra={...ibisCatalog.find(p=>p.id==='4165'),id:'unverified-extra'};
-assert.equal(routeCrossings(ibisRoute,[...ibisCatalog,extra])[0].intersection,undefined,'A new ambiguous ID must not be silently overridden');
+assert.equal(routeCrossings(legacyIbis,[...ibisCatalog,extra])[0].intersection,undefined,'A new ambiguous ID must not be silently overridden');
 const shifted=ibisCatalog.map(p=>p.id==='65534'?{...p,latitude:p.latitude+.00003}:p);
-assert.equal(routeCrossings(ibisRoute,shifted)[0].intersection,undefined,'Override does not apply to physically separate candidate positions');
+assert.equal(routeCrossings(legacyIbis,shifted)[0].intersection,undefined,'Override does not apply to physically separate candidate positions');
 
 for (const group of matches.groups.filter(g=>g.preferredId)) {
   const point=group.locations[0];
@@ -166,3 +167,97 @@ for (const group of matches.groups.filter(g=>g.preferredId)) {
     intersection_name:group.name,has_signal:1,along_m:1,status:'unverified'}]};
   assert.equal(routeCrossings(fixture,group.locations)[0].intersection?.id,group.preferredId,group.name);
 }
+
+const {paceExtent}=await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+assert.equal(paceExtent(crossings[0]).length,crossings[0].crossingLengthMeters);
+assert.equal(paceExtent(facility).length,22.4);
+assert.ok(Math.abs(paceExtent(facility).start-(facility.along-11.2))<1e-8);
+const edgeFacility=routeCrossings({...facilityRoute,crosswalk_candidates:[{...base,crossing_start_m:4,crossing_length_m:18}]},[intersection])[0];
+assert.deepEqual(paceExtent(edgeFacility),{start:4,length:18,source:'후보 보행로'});
+assert.deepEqual(paceExtent(groupSignalCrossings([edgeFacility,edgeFacility])[0]),paceExtent(edgeFacility));
+
+const church={id:'3125',name:'창천교회',longitude:126.9369194,latitude:37.5589423};
+const {referenceCrossings}=await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const mapped=referenceCrossings(church);
+assert.equal(mapped.length,1,'Only the west crossing has a walking graph connection');
+const westAxis=[[126.936848274,37.558915413],[126.936851819,37.558973218],[126.93684627,37.559022694]];
+assert.deepEqual(mapped[0].coordinates,westAxis,'Preserve the bend through the shared walking node');
+const churchPass=coordinates=>routeCrossings({coordinates,crosswalks:[]},[church]);
+for(const path of [westAxis,[...westAxis].reverse()]){
+  const passed=churchPass(path);
+  assert.equal(passed.length,1);
+  assert.equal(crossingDirection(passed[0]),'nt');
+}
+assert.equal(churchPass([[126.93633,37.558964],[126.936852,37.558973]]).length,0,'West approach ends at a corner');
+const southPass=churchPass([[126.936977,37.558868],[126.936866,37.558869]]);
+assert.equal(southPass.length,0,'Signal-face geometry alone cannot create a crossing');
+assert.equal(routeCrossings({coordinates:westAxis,links:[{id:110178},{id:165370}],crosswalks:[]},[church]).length,0,'A nearby branch does not complete the crossing');
+assert.equal(routeCrossings({coordinates:westAxis,links:[{id:110178},{id:250121}],crosswalks:[]},[church]).length,1);
+
+const yonsei = {id:'2459',name:'연세대',latitude:37.5600465,longitude:126.9369036};
+const gatePoint = [126.9366031567,37.5600614819];
+const gatePath = [[126.9365862574,37.5602546533],[126.9366210921,37.5598564675]];
+const gateCandidate = {id:'06-0000040652',has_signal:1,intersection_name:yonsei.name,road_id:126073,
+  longitude:126.9366140605,latitude:37.5600620812,edge_point:gatePoint,along_m:21.5};
+for (const coordinates of [gatePath,[...gatePath].reverse()]) {
+  const passages=routeCrossings({coordinates,links:[{id:126073}],crosswalks:[],crosswalk_candidates:[gateCandidate]},[yonsei]);
+  assert.equal(passages.length,1);
+  assert.equal(passages[0].direction,'nt');
+}
+const {mergeSurveyCandidate}=await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const gateLines=referenceCrossings(yonsei);
+assert.equal(mergeSurveyCandidate(gateLines,126073,yonsei,1,[gatePoint],'nt'),true);
+assert.equal(gateLines.find(c=>c.roadIds.includes(126073)).direction,'nt');
+assert.equal(mergeSurveyCandidate(gateLines,12876,yonsei,1,[gatePoint],'nt'),false);
+
+const sinchon = JSON.parse(readFileSync(new URL('../mobile/assets/intersections.json',import.meta.url))).locations.find(p=>p.id==='23665');
+const rotaryPath=[[126.936153894,37.555539036],[126.936052784,37.555395378],[126.935865913,37.555296064]];
+const rotaryPoint={id:'06-0000031800',road_id:36735,longitude:126.936033327,latitude:37.555332801,
+  edge_point:[126.936002842,37.555368836],intersection_name:sinchon.name,has_signal:1,along_m:23.6};
+for(const reverse of [false,true]){
+  const coordinates=reverse?[...rotaryPath].reverse():rotaryPath;
+  const links=(reverse?[36735,23448]:[23448,36735]).map(id=>({id}));
+  const entries=routeCrossings({coordinates,links,crosswalks:[],crosswalk_candidates:[rotaryPoint]},[sinchon]);
+  assert.deepEqual(entries.map(c=>c.key),['facility-06-0000046052']);
+}
+const onlyApproach=routeCrossings({coordinates:rotaryPath.slice(1),links:[{id:36735}],crosswalks:[],
+  crosswalk_candidates:[rotaryPoint]},[sinchon]);
+assert.deepEqual(onlyApproach.map(c=>c.key),['facility-06-0000031800']);
+assert.equal(mergeSurveyCandidate(referenceCrossings(sinchon),36735,sinchon,1,[rotaryPoint.edge_point],undefined,undefined,[rotaryPoint.id]),true);
+
+const leMeilleur = {id:'3666',name:'르메이에르5차',latitude:37.5556278,longitude:126.9384302};
+const leMeilleurPath=[[126.938573916,37.555426234],[126.938453978,37.555624511],[126.938378108,37.555722019]];
+for (const reverse of [false,true]) {
+  const ids=reverse?[178358,140036]:[140036,178358];
+  const coordinates=reverse?[...leMeilleurPath].reverse():leMeilleurPath;
+  const cs=routeCrossings({coordinates,links:ids.map(id=>({id})),crosswalks:[]},[leMeilleur]);
+  assert.deepEqual(cs.map(c=>c.key),['passage-3666-140036-178358']);
+  assert.ok(Math.abs(cs[0].endAlong-cs[0].along-cs[0].crossingLengthMeters)<0.1);
+}
+const oneHalf=routeCrossings({coordinates:leMeilleurPath.slice(1),links:[{id:178358}],crosswalks:[]},[leMeilleur]);
+assert.deepEqual(oneHalf.map(c=>c.key),['facility-06-0000045227']);
+
+const hongdae = {id:'21219',name:'홍대역2번출구(연등)',latitude:37.5572065,longitude:126.9242219};
+const hongdaePath=[[126.924387289,37.55707242],[126.924227877,37.557209179],[126.924085187,37.557331593]];
+for(const reverse of [false,true]){
+  const coordinates=reverse?[...hongdaePath].reverse():hongdaePath;
+  const links=(reverse?[151531,203707]:[203707,151531]).map(id=>({id}));
+  const cs=routeCrossings({coordinates,links,crosswalks:[]},[hongdae]);
+  assert.equal(cs.length,2);
+  assert.equal(groupSignalCrossings(cs).length,1);
+  const conflicting=cs.map((c,i)=>({...c,referenceDirection:i?'et':'nt'}));
+  assert.equal(groupSignalCrossings(conflicting).length,2);
+}
+
+const diagonalPath=[[126.937069564,37.559847553],[126.936839416,37.560044244],[126.936625572,37.560221977]];
+for (const reversed of [false,true]) {
+  const coordinates=reversed?[...diagonalPath].reverse():diagonalPath;
+  const links=(reversed?[262176,250375]:[250375,262176]).map(id=>({id}));
+  const [diag]=routeCrossings({coordinates,links,crosswalks:[]},[yonsei]).filter(c=>c.diagonal);
+  assert.equal(diag.key,'facility-06-0000048620');
+  for (const dirs of [['nt'],['st','wt']]) {
+    assert.equal(crossingDirection(diag,{...compassSnapshot(...dirs),id:yonsei.id}),'nt');
+  }
+  assert.equal(routeCrossings({coordinates:coordinates.slice(0,2),links:links.slice(0,1),crosswalks:[]},[yonsei]).some(c=>c.diagonal),false);
+}
+assert.equal(referenceCrossings(yonsei).filter(c=>c.diagonal).length,1);

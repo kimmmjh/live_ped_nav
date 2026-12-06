@@ -1,6 +1,7 @@
 """Walking routes with distance, turn, crossing and terrain objectives."""
 from collections import defaultdict
 from contextlib import closing
+import filecmp
 import heapq
 import json
 import math
@@ -89,16 +90,14 @@ class WalkingGraph:
         self.adjacency = defaultdict(list)
         self.signal_facility_counts = {}
         self.crossing_positions = defaultdict(list)
+        self.surveyed_facilities = set()
+        self.fallback_links = {}
+        self.surveyed_links = defaultdict(list)
+        self.surveyed_turns = defaultdict(list)
         self.alternative_notes = []
         # No dependency on the original NODE file: shared endpoint IDs define connectivity.
         with closing(self.connect()) as db:
             self.has_facilities = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crosswalk_road_candidates'").fetchone() is not None
-            if self.has_facilities:
-                self.signal_facility_counts = dict(db.execute(
-                    'SELECT tgis_intersection_id, COUNT(*) FROM crosswalk_facilities WHERE has_signal=1 GROUP BY tgis_intersection_id'))
-                for road_id, fraction, facility_id in db.execute(
-                        "SELECT road_id,fraction,facility_id FROM crosswalk_road_candidates WHERE distance_m<=5 OR status='crossing_edge'"):
-                    self.crossing_positions[road_id].append((fraction, facility_id))
             for identity, u, v, length, crosswalk, raw in db.execute(
                     'SELECT id,bgng_lnkg_id,end_lnkg_id,lnkg_len,crswk,coordinates FROM roads'):
                 if not math.isfinite(length) or length < 0:
@@ -108,6 +107,52 @@ class WalkingGraph:
                 self.edges[identity] = (u, v, length, crosswalk, raw)
                 self.adjacency[u].append((v, length, identity, 0.0, 1.0))
                 self.adjacency[v].append((u, length, identity, 1.0, 0.0))
+            if self.has_facilities:
+                self.signal_facility_counts = dict(db.execute(
+                    'SELECT tgis_intersection_id, COUNT(*) FROM crosswalk_facilities WHERE has_signal=1 GROUP BY tgis_intersection_id'))
+                if self.path.resolve() == DEFAULT_DB.resolve() or filecmp.cmp(self.path, DEFAULT_DB, shallow=False):
+                    self.load_surveyed_links(db)
+                for road_id, fraction, facility_id in db.execute(
+                        "SELECT road_id,fraction,facility_id FROM crosswalk_road_candidates WHERE distance_m<=5 OR status='crossing_edge'"):
+                    if self.allows_original_link(facility_id, road_id):
+                        self.crossing_positions[road_id].append((fraction, facility_id))
+
+    def allows_original_link(self, facility, road):
+        if facility in self.surveyed_facilities:
+            return False
+        allowed = self.fallback_links.get(facility)
+        return allowed is None or road in allowed
+
+    def load_surveyed_links(self, db):
+        db.row_factory = sqlite3.Row
+        facilities = {r['id']: dict(r) for r in db.execute(
+            'SELECT id,intersection_name,has_signal,longitude,latitude,tgis_intersection_id FROM crosswalk_facilities WHERE has_signal=1')}
+        db.row_factory = None
+        reference = json.loads((DEFAULT_DB.parent / 'crosswalk_axes.json').read_text())
+        self.fallback_links = reference['fallback']
+        for survey in reference['axes']:
+            fid = survey['id']
+            self.surveyed_facilities.add(fid)
+            for road, fraction, start, end, gap in survey['roads']:
+                self.surveyed_links[road].append((start, end, {**facilities[fid], 'road_id':road, 'fraction':fraction,
+                    'rank':1, 'status':'surveyed', 'distance_m':gap}))
+
+            for r1,s1,f1,r2,s2,f2 in survey['pairs']:
+                for first,joint1,from_fraction,second,joint2,to_fraction in (
+                        (r1,s1,f1,r2,s2,f2),(r2,s2,f2,r1,s1,f1)):
+                    candidate = {**facilities[fid], 'road_id':second, 'fraction':joint2,
+                                 'rank':1, 'status':'surveyed', 'distance_m':distance(
+                                     survey['center'],json.loads(self.edges[second][4])[0 if joint2==0 else -1])}
+                    self.surveyed_turns[first,second].append((joint1,from_fraction,joint2,to_fraction,candidate))
+
+    def joined_crossings(self, incoming, identity, a, b):
+        if not incoming:
+            return
+        previous, start, end = incoming
+        for joint1, f1, joint2, f2, candidate in self.surveyed_turns.get((previous,identity), ()):
+            if (end==joint1 and a==joint2 and min(start,end)-1e-7<=f1<=max(start,end)+1e-7
+                    and min(a,b)-1e-7<=f2<=max(a,b)+1e-7):
+                yield candidate
 
     @lru_cache(maxsize=50000)
     def segment(self, identity, a, b):
@@ -236,23 +281,29 @@ class WalkingGraph:
                            AND other.distance_m<=c.distance_m)
                         )
                       ))""", chunk):
-                    matches[row['road_id']].append(dict(row))
+                    if self.allows_original_link(row['id'],row['road_id']):
+                        matches[row['road_id']].append(dict(row))
         candidates, along = {}, 0.0
+        previous = None
         for link in links:
             a, b = link['from_fraction'], link['to_fraction']
             full_length = cumulative(json.loads(self.edges[link['id']][4]))[-1]
-            for candidate in matches[link['id']]:
+            surveyed = [candidate for start,end,candidate in self.surveyed_links.get(link['id'], ())
+                        if min(a,b)<=start+1e-7 and max(a,b)>=end-1e-7]
+            for candidate in [*matches[link['id']], *surveyed, *self.joined_crossings(previous,link['id'],a,b)]:
                 fraction = candidate['fraction']
                 if not min(a, b) <= fraction <= max(a, b):
                     continue
                 if candidate['status'] == 'crossing_edge':
-                    candidate = {**candidate, 'edge_point': [candidate['projected_longitude'], candidate['projected_latitude']]}
+                    candidate = {**candidate, 'edge_point': [candidate['projected_longitude'], candidate['projected_latitude']],
+                                 'crossing_start_m': along, 'crossing_length_m': abs(b - a) * full_length}
                 candidate = {**candidate, 'along_m': along + abs(fraction - a) * full_length,
                              'status': 'unverified',
                              'signal_facility_count': self.signal_facility_counts.get(candidate['tgis_intersection_id'], 0)}
                 old = candidates.get(candidate['id'])
                 if old is None or (candidate['distance_m'], candidate['rank']) < (old['distance_m'], old['rank']):
                     candidates[candidate['id']] = candidate
+            previous = (link['id'],a,b)
             along += abs(b - a) * full_length
         return sorted(candidates.values(), key=lambda item: item['along_m'])
 

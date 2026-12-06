@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState } from 'react-native';
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -6,7 +6,11 @@ import { blockedRoadMarkers, type BlockedRoad } from './blockedRoads';
 import { fetchSignalApi } from './signalApi';
 import type { Region } from './walkNetwork';
 
-export function BlockedRoadMarkers({region}: {region: Region}) {
+import { closureIconSize, groupClosureMarkers, type ClosureMarker } from './groupClosureMarkers';
+
+export function BlockedRoadMarkers({region, size, testClosures, onRemoveTests}: {
+  region: Region; size: {width:number; height:number}; testClosures: ClosureMarker[]; onRemoveTests:(ids:number[])=>void;
+}) {
   const db = useSQLiteContext();
   const [markers, setMarkers] = useState<BlockedRoad[]>([]);
   const etag = useRef<string | null>(null);
@@ -47,11 +51,19 @@ export function BlockedRoadMarkers({region}: {region: Region}) {
     void refresh();
     return () => { stopped = true; clearTimeout(timer); request?.abort(); };
   }, [db, active]);
-  return <>{markers.filter(({point: [lon, lat]}) =>
-    Math.abs(lat - region.latitude) <= region.latitudeDelta / 2 &&
-    Math.abs(lon - region.longitude) <= region.longitudeDelta / 2
-  ).map(({id, point, observedAt}) => <NaverMapMarkerOverlay key={id}
-    latitude={point[1]} longitude={point[0]} width={24} height={32} tintColor="#dc2626"
-    zIndex={300} caption={{text: '통행 불가', textSize: 11}}
-    onTap={() => Alert.alert('통행 불가', `마지막 관측 · ${new Date(observedAt).toLocaleString('ko-KR')}`)} />)}</>;
+  const groups = useMemo(() => groupClosureMarkers([...markers,...testClosures],region,size.width,size.height),
+    [markers,testClosures,region,size]);
+  return <>{groups.map(({anchor, members}) => <NaverMapMarkerOverlay key={`${anchor.observedAt === undefined ? 'test' : 'road'}-${anchor.id}`}
+    latitude={anchor.point[1]} longitude={anchor.point[0]} width={closureIconSize} height={closureIconSize}
+    image={require('../assets/blocked-road-marker.png')} anchor={{x:0.5,y:0.5}} zIndex={500}
+    onTap={() => {
+      const testIds = members.filter(m => m.observedAt === undefined).map(m => m.id);
+      const latest = members.reduce((time,m) => Math.max(time,m.observedAt ?? 0),0);
+      const count = new Set(members.map(m => m.id)).size;
+      const message = [count > 1 ? `보행로 ${count}개` : '', latest ? `마지막 관측 · ${new Date(latest).toLocaleString('ko-KR')}` : ''].filter(Boolean).join('\n');
+      if (testIds.length) Alert.alert('테스트 차단 해제', [message,`테스트 차단 ${testIds.length}개를 해제할까요?`].filter(Boolean).join('\n'), [
+        {text:'취소',style:'cancel'}, {text:'해제',onPress:()=>onRemoveTests(testIds)},
+      ]);
+      else Alert.alert('통행 불가', message);
+    }} />)}</>;
 }

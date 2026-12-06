@@ -6,6 +6,7 @@ import { cycleSignal, type SignalCycle } from './signalCycles';
 import { pendingColor, transitionColor, observedPhase, phaseText, isInvalidSignalData } from './signalTiming';
 
 export function crossingLabel(crossing: RouteCrossing, response: CrossingResponse | undefined, now: number, count?: number, cycles?: Record<string,SignalCycle>) {
+  if (crossing.diagonal && !crossing.referenceDirection) return '대각선 신호 연결 미확인';
   if (!crossing.intersection) return '신호 연결 미확인';
   const direction = crossingMatch(crossing,response?.data,count).direction;
   const predicted = direction && cycleSignal(cycles?.[`${crossing.intersection.id}:${direction}`],now);
@@ -49,7 +50,7 @@ export function CrossingSignals({ crossings, responses, counts, cycles, testMode
           return <Pressable key={crossing.key} style={styles.card} accessibilityRole="button"
             onPress={() => onSelect(crossing)}>
             <Text numberOfLines={1} style={styles.name}>{index + 1}. {crossing.facilityName || crossing.intersection?.name || '횡단보도'}</Text>
-            {testModeEnabled&&<Text style={styles.note}>{predicted?'주기 예측':'실시간 · 주기 수집 중'}</Text>}
+            {testModeEnabled&&(!crossing.diagonal || direction)&&<Text style={styles.note}>{predicted?'주기 예측':'실시간 · 주기 수집 중'}</Text>}
             <Text style={[styles.value, label.includes('녹색') ? {color:'#15803d'} : label.includes('적색') ? {color:'#b91c1c'} : null]}>{label}</Text>
           </Pressable>;
         })}

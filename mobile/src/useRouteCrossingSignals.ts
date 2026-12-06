@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { isInvalidSignalData, type Evidence, nextPollMs, type Snapshot } from './signalTiming';
 import type { RouteCrossing } from './routeCrossings';
 import { baseUrl, fetchSignalApi } from './signalApi';
-export type CrossingResponse = { data?: Snapshot; at: number; pendingSince?: number; evidence?: Record<string,Evidence>; error?: string };
+export type CrossingResponse = { data?: Snapshot; at: number; receivedAt?: number; pendingSince?: number; evidence?: Record<string,Evidence>; error?: string };
 
 // One serial queue, one response per intersection shared by all of its crossings.
 export function useRouteCrossingSignals(crossings: RouteCrossing[], session:string, enabled=true) {
@@ -55,6 +55,7 @@ export function useRouteCrossingSignals(crossings: RouteCrossing[], session:stri
         }
         if (data.id !== id || !Array.isArray(data.signals)) throw new Error('신호 응답 오류');
         delay = nextPollMs(data, Date.now() - at);
+        const receivedAt = Date.now();
         if (active) setResponses(previous => {
           const evidence = {...previous[id]?.evidence};
           for (const signal of (data as Snapshot).signals) {
@@ -66,7 +67,7 @@ export function useRouteCrossingSignals(crossings: RouteCrossing[], session:stri
               delete evidence[signal.direction];
             }
           }
-          return {...previous, [id]: {data, at, evidence}};
+          return {...previous, [id]: {data, at, receivedAt, evidence}};
         });
       } catch (error) {
         // Retain direction mapping and its original timestamp across failures.

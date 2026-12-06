@@ -15,14 +15,15 @@ import type { CrossingChoice } from './crossingChoices';
 import { SubwayCard, useSubwayDirections } from './SubwayCard';
 import { platformSeconds, stationFromPlace, type SubwayDirection } from './subwayTiming';
 import { NavigationSignals } from './NavigationSignals';
+import type { CycleRecord } from './signalCycleCache';
 import { SignalCycleDebug } from './SignalCycleDebug';
 import { useSimulatedWalk } from './useSimulatedWalk';
 import { type SignalCycle } from './signalCycles';
 import { useNavigationReroute } from './useNavigationReroute';
 
-export function WalkingGuide({ preferences, testBlocked, route, destination, strategy, crossings, responses, counts, following, hidden, onStop, onPosition, onRoute, onFollow, onOverview, choices, collectionCrossings, choiceError, signalCycles, testModeEnabled, testing, onTesting, picking, onPicking, placed }: {
+export function WalkingGuide({ preferences, testBlocked, route, destination, strategy, crossings, responses, counts, following, hidden, onStop, onPosition, onRoute, onFollow, onOverview, choices, collectionCrossings, choiceError, signalCycles, cycleRecords, testModeEnabled, testing, onTesting, picking, onPicking, placed }: {
   preferences:RoutePreferences; testBlocked:string; choices:CrossingChoice[]; collectionCrossings:RouteCrossing[]; choiceError?:string;
-  signalCycles:Record<string,SignalCycle>; testModeEnabled:boolean; testing:boolean; onTesting:(value:boolean)=>void; picking:boolean; onPicking:(value:boolean)=>void; placed:{point:Coord;id:number}|null;
+  cycleRecords:CycleRecord[]; signalCycles:Record<string,SignalCycle>; testModeEnabled:boolean; testing:boolean; onTesting:(value:boolean)=>void; picking:boolean; onPicking:(value:boolean)=>void; placed:{point:Coord;id:number}|null;
   route: WalkingRoute; destination: Place; strategy?: string; crossings: RouteCrossing[];
   responses: Record<string,CrossingResponse>; counts: Record<string,number>; following: boolean; hidden: boolean;
   onStop: () => void; onPosition: (fix: Fix|null, along: number|null) => void;
@@ -81,7 +82,7 @@ export function WalkingGuide({ preferences, testBlocked, route, destination, str
   const instruction=arrived?'목적지에 도착했어요':error?'현재 위치를 확인할 수 없어요':!foreground?'안내 일시 정지':!valid?'현재 위치 확인 중':rerouting?'현재 위치에서 경로 재탐색 중':!onPath?'경로에서 벗어났어요':arrival==='nearby'?'목적지 인근에 도착했어요':turn?.label??'경로를 따라 이동하세요';
   const icon=arrived?'✓':!valid||!onPath?'◎':turn?.icon??'↑';
   const subtitle=arrived?destination.name:error??(!foreground?'앱으로 돌아오면 안내를 재개합니다.':!valid?'GPS 신호를 기다리고 있어요.':!onPath?`기존 경로까지 약 ${formatDistance(progress?.gap??0)}`:arrival==='nearby'?`도보 경로 끝 · 목적지까지 직선 약 ${formatDistance(meters([fix.longitude,fix.latitude],[destination.longitude,destination.latitude]))}`:`${formatDistance(turnDistance)} ${turn?.kind==='arrival'?'앞 도보 경로 끝':'앞'}`);
-  const paceNotice=usePaceNotice({cycles:signalCycles,crossings,responses,counts,along,fix,now,
+  const paceNotice=usePaceNotice({cycles:signalCycles,crossings,responses,counts,along,fix,now,testModeEnabled,instruction,
     enabled:!hidden&&onPath&&!arrived&&!rerouting&&valid&&!!progress});
   const station=stationFromPlace(destination.name);
   const trains=useSubwayDirections(station,foreground&&!hidden);
@@ -109,7 +110,7 @@ export function WalkingGuide({ preferences, testBlocked, route, destination, str
           <Text style={[styles.small,testing&&{color:'#b45309',fontWeight:'700'}]}>{testing?'GPS 테스트 모드':''}</Text>
           <Pressable accessibilityRole="button" onPress={()=>onTesting(!testing)} style={{padding:8}}><Text style={styles.buttonText}>{testing?'실제 GPS로 전환':'GPS 테스트'}</Text></Pressable>
         </View>}
-        {testModeEnabled&&<SignalCycleDebug crossings={collectionCrossings} responses={responses} counts={counts} cycles={signalCycles} now={now}/>}
+        {testModeEnabled&&<SignalCycleDebug records={cycleRecords} crossings={collectionCrossings} responses={responses} counts={counts} cycles={signalCycles} now={now}/>}
         {testModeEnabled&&choiceError&&<Text style={styles.small}>횡단 순서 비교: {choiceError}</Text>}
         {testModeEnabled&&testing&&<ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom:8}} contentContainerStyle={{gap:8}}>
           <Pressable style={styles.testButton} onPress={()=>{onPicking(false);simulation.setPlaying(!simulation.playing);}}><Text>{simulation.playing?'일시정지':'재생'}</Text></Pressable>
@@ -120,7 +121,6 @@ export function WalkingGuide({ preferences, testBlocked, route, destination, str
           <Pressable style={styles.testButton} onPress={()=>{const target=crossings.find(c=>c.along>simulation.along+21);if(target) simulation.jump(Math.max(0,target.along-60));}}><Text>다음 신호등 60m 앞</Text></Pressable>
           <Pressable style={styles.testButton} onPress={()=>{simulation.setPlaying(false);onPicking(!picking);}}><Text>{picking?'위치 지정 취소':'지도에서 위치 지정'}</Text></Pressable>
         </ScrollView>}
-        {picking&&<Text style={styles.wait}>지도의 빈 곳을 누르면 가상 위치가 이동합니다.</Text>}
         <Text numberOfLines={1} style={styles.destination}>도착 · {destination.name}</Text>
         <View style={styles.stats}>
           <View><Text style={styles.value}>{arrived?'도착':eta?<EstimatedTime key={simulation.revision} seconds={eta.seconds} now={now}/>: '—'}</Text><Text style={styles.small}>예상 소요</Text></View>

@@ -11,9 +11,9 @@ class RemoteWalkability:
         parsed = urlsplit(url)
         if not parsed.hostname or parsed.username or parsed.password or not (
             parsed.scheme == 'https' or
-            (parsed.scheme == 'http' and parsed.hostname in ('localhost', '127.0.0.1', '::1'))
+            (parsed.scheme == 'http' and (not token or parsed.hostname in ('localhost', '127.0.0.1', '::1')))
         ):
-            raise ValueError('Use HTTPS or a loopback HTTP URL for the Rubik Pi snapshot')
+            raise ValueError('Use HTTP(S) for public snapshots and HTTPS or loopback for authenticated snapshots')
         self.url = url
         self.token = token
         self.network_hash = network_hash
@@ -26,7 +26,7 @@ class RemoteWalkability:
         with self.lock:
             if self.states is not None and time.monotonic() < self.refresh_at:
                 return self.states
-            headers = {'Authorization': f'Bearer {self.token}'}
+            headers = {'Authorization': f'Bearer {self.token}'} if self.token else {}
             if self.etag:
                 headers['If-None-Match'] = self.etag
             try:

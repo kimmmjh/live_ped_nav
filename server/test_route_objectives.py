@@ -83,6 +83,15 @@ class ObjectivesTests(unittest.TestCase):
         self.assertEqual(crossing.extra_cost(None,1,0,1),CROSSING_COST)
         self.assertEqual(crossing.extra_cost((1,0,1),2,0,1),0)
 
+    def test_steep_descent_has_zero_slope_cost(self):
+        graph = self.choices()
+        class Incline:
+            def elevation(self, lon, lat, deadline): return (lon-127)*X_SCALE*0.12
+        for strategy, uphill in [('recommended', 1.3*(5*12 + 0.5*100)), ('gentle', 10*12 + 20*4)]:
+            objective = RouteObjective(graph, strategy, Incline())
+            self.assertAlmostEqual(objective.slope_cost(1,0,1), uphill, places=5)
+            self.assertEqual(objective.slope_cost(1,1,0), 0)
+
     def test_composite_search_uses_slope_and_crossing_costs(self):
         # Leave room for the newly added turn penalty on the detour.
         graph = self.choices(via=125)
@@ -90,12 +99,15 @@ class ObjectivesTests(unittest.TestCase):
             def elevation(self, lon, lat, deadline):
                 x,y=(lon-127)*X_SCALE,(lat-37.5)*Y_SCALE
                 return 40*max(0,1-abs(x-50)/40)*max(0,1-abs(y)/20)
-        objective=RouteObjective(graph,'recommended',Hill())
+        preferences={'slope':'high'}
+        objective=RouteObjective(graph,'recommended',Hill(),preferences=preferences)
         shortest=graph.route(self.a,self.c)
+        normal=graph.route(self.a,self.c,objective=RouteObjective(graph,'recommended',Hill()))
+        self.assertEqual(normal['links'],shortest['links'])
         result=graph.route(self.a,self.c,objective=objective,upper_bound=objective.score(shortest))
         self.assertEqual([link['id'] for link in result['links']],[3,4,2])
         self.assertLess(objective.score(result),objective.score(shortest))
-        routes=graph.alternatives(self.a,self.c,terrain=Hill())
+        routes=graph.alternatives(self.a,self.c,terrain=Hill(),preferences=preferences)
         self.assertTrue(routes[0]['recommended'])
         self.assertEqual([link['id'] for link in routes[0]['links']],[3,4,2])
         self.assertAlmostEqual(routes[0]['recommendation_cost_seconds'],objective.score(result)/1.3)
@@ -134,8 +146,8 @@ class ObjectivesTests(unittest.TestCase):
         class Hill:
             def elevation(self,lon,lat,deadline): return (lon-127)*X_SCALE*0.1
         costs=[RouteObjective(graph,'recommended',Hill(),preferences={'slope':level}).extra_cost(None,1,0,1) for level in ('low','normal','high')]
-        self.assertAlmostEqual(costs[0],0.7*costs[1])
-        self.assertAlmostEqual(costs[2],1.3*costs[1])
+        self.assertAlmostEqual(costs[0]/0.5,costs[1]/0.7)
+        self.assertAlmostEqual(costs[2]/1.5,costs[1]/0.7)
 
     def test_recommended_distance_and_penalties_use_requested_formula(self):
         graph=self.choices()

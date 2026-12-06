@@ -55,9 +55,9 @@ export function NavigationSignals({crossings,responses,counts,cycles,along,speed
         const color=current?.status==='red'?'#b91c1c':current?.status==='green'?'#15803d':'#475569';
         return <View key={crossing.key} style={[styles.card,{width:Math.max(180,width-24)}]}>
           <View style={styles.header}><Text style={styles.small}>{index===0?'다음 신호등':`${index+1}번째 신호등`} · {formatDistance(distance)}</Text>
-            {testModeEnabled&&<Text style={styles.badge}>{live?'실시간':'주기 예측'}</Text>}</View>
+            {testModeEnabled&&(!crossing.diagonal || direction)&&<Text style={styles.badge}>{live?'실시간':'주기 예측'}</Text>}</View>
           <Text numberOfLines={1} style={styles.name}>{crossing.facilityName||crossing.intersection?.name||'횡단보도'}{direction?` · ${directionNames[direction]??direction}`:''}</Text>
-          <Text style={[styles.signal,{color}]}>{current?`${phaseText(current.status)}${current.remaining===null?'':` · ${Math.ceil(current.remaining)}초 후 전환`}`:response?.error?'신호 조회 오류':!direction?'방위 매칭 대기':'새 신호 응답 대기'}</Text>
+          <Text style={[styles.signal,{color}]}>{current?`${phaseText(current.status)}${current.remaining===null?'':` · ${Math.ceil(current.remaining)}초 남음`}`:crossing.diagonal&&!direction?'대각선 신호 연결 미확인':response?.error?'신호 조회 오류':!direction?'방위 매칭 대기':'새 신호 응답 대기'}</Text>
           {wait!==null&&<Text style={styles.wait}><EstimatedTime seconds={wait} now={now}/> 대기 예상</Text>}
         </View>;
       })}

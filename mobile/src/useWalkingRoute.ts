@@ -12,7 +12,7 @@ export type WalkingRoute = {
   strategy_labels?: string[];
   elevation?: RouteElevation;
   crosswalk_candidates?: { id: string; intersection_name: string; has_signal: number; longitude: number; latitude: number;
-    tgis_intersection_id: string; signal_facility_count?: number; road_id: number; edge_point?: [number, number]; distance_m: number; along_m: number; status: 'unverified' }[];
+    tgis_intersection_id: string; signal_facility_count?: number; road_id: number; crossing_start_m?: number; crossing_length_m?: number; edge_point?: [number, number]; distance_m: number; along_m: number; status: 'unverified' }[];
   crosswalks: [number, number][][];
   distance_m: number;
   coordinates: [number, number][];

@@ -105,6 +105,7 @@ function WalkMap() {
   const [destination, setDestination] = useState<Place | null>(null);
   const { history, remember, clearHistory } = useRouteHistory();
   const [submittedEndpoints, setSubmittedEndpoints] = useState<{ origin: Place; destination: Place } | null>(null);
+  const [mapSize,setMapSize] = useState({width:0,height:0});
   const [region, setRegion] = useState(initialRegion);
   const [selected, setSelected] = useState<Intersection | null>(null);
   const [mapSignalLayer,setMapSignalLayer]=useState<{id:string;lines:MapCrossingSignal[]}|null>(null);
@@ -141,7 +142,8 @@ function WalkMap() {
   const collectionCrossings=useMemo(()=>[...rawCrossings,...(choiceResult?.choices??[]).flatMap(choice=>choiceCrossings(choice,allIntersections).flat().map(c=>({...c,along:choice.start_m+c.along,endAlong:choice.end_m})))],[rawCrossings,choiceResult]);
   const {responses:crossingResponses,updatePollingIds}=useRouteCrossingSignals(collectionCrossings,guideKey);
   const crossingCounts = useCrossingCounts(collectionCrossings);
-  const signalCycles=useRouteSignalCycles(guideKey,true,collectionCrossings,crossingResponses,crossingCounts);
+  const [signalNow, setSignalNow] = useState(Date.now);
+  const {cycles:signalCycles,records:cycleRecords}=useRouteSignalCycles(guideKey,true,collectionCrossings,crossingResponses,crossingCounts,signalNow);
   useEffect(()=>{
     const update=()=>updatePollingIds(routePollingIds(endedCycleSession===guideKey?rawCrossings:collectionCrossings,crossingResponses,crossingCounts,signalCycles,
       guiding&&position?.key===guideKey?position:null,Date.now(),endedCycleSession===guideKey));
@@ -155,12 +157,11 @@ function WalkMap() {
     [crossings, crossingResponses, crossingCounts]);
   const profileSignalPositions = useMemo(() => (routes ?? []).map((candidate, index) => {
     const markers = index === routeIndex ? signalMarkers : uniqueSignalMarkers(
-      routeCrossings(candidate, allIntersections).filter(c => c.hasSignal === true), crossingResponses);
+      groupSignalCrossings(routeCrossings(candidate, allIntersections).filter(c => c.hasSignal === true), crossingResponses), crossingResponses);
     return markers.map(marker => ({key: marker.key, distance: projectProgress(marker.center, candidate.coordinates).along}));
   }), [routes, routeIndex, signalMarkers, crossingResponses]);
   const [crossingSelection, setCrossingSelection] = useState<{ routeKey: string; key: string } | null>(null);
   const selectedCrossing = crossingSelection?.routeKey === guideKey ? crossings.find(c => c.key === crossingSelection.key) : undefined;
-  const [signalNow, setSignalNow] = useState(Date.now);
   useEffect(() => {
     if (!crossings.length) return;
     const timer = setInterval(() => setSignalNow(Date.now()), 1000);
@@ -190,13 +191,8 @@ function WalkMap() {
   useEffect(() => {
     let active = true;
     setWalkLayer(emptyWalkLayer);
-    if (showWalkways || selected) {
-      const area = !showWalkways && selected ? {
-        latitude: selected.latitude, longitude: selected.longitude,
-        latitudeDelta: 140 / 111320,
-        longitudeDelta: 140 / (111320 * Math.cos(selected.latitude * Math.PI / 180)),
-      } : region;
-      loadWalkLayer(db, area).then(layer => {
+    if (showWalkways && !selected) {
+      loadWalkLayer(db, region).then(layer => {
         if (active) setWalkLayer(layer);
       }).catch(error => console.warn("보행로 조회 실패", error));
     }
@@ -217,6 +213,7 @@ function WalkMap() {
       <NaverMapView
         ref={map}
         style={styles.map}
+        onLayout={({nativeEvent:{layout:{width,height}}})=>setMapSize({width,height})}
         initialCamera={{ latitude: initialRegion.latitude, longitude: initialRegion.longitude, zoom: 12 }}
         onCameraIdle={({ region: visibleRegion }) => setRegion(naverRegionToCenter(visibleRegion))}
         onTapMap={({latitude,longitude})=>{if(guiding&&testing&&picking){setTestPoint({point:[longitude,latitude],id:Date.now()});setPicking(false);}}}
@@ -229,14 +226,10 @@ function WalkMap() {
         logoAlign="TopRight"
         logoMargin={{ top: guiding ? 160 : 108, right: 12 }}
       >
-        {testModeEnabled && closures.map(c => <NaverMapMarkerOverlay key={`test-block-${c.id}`} latitude={c.point[1]} longitude={c.point[0]}
-          width={26} height={34} zIndex={500} tintColor="#dc2626" caption={{text:"테스트 차단",textSize:11}}
-          onTap={() => Alert.alert("테스트 차단 해제", "이 보행로를 다시 경로에 포함할까요?", [
-            {text:"취소",style:"cancel"}, {text:"해제",onPress:()=>setClosures(current=>current.filter(item=>item.id!==c.id))}
-          ])} />)}
-        <BlockedRoadMarkers region={region} />
+        <BlockedRoadMarkers region={region} size={mapSize} testClosures={closures}
+          onRemoveTests={ids=>setClosures(current=>current.filter(c=>!ids.includes(c.id)))} />
         {testModeEnabled&&<TestCrosswalkPoints region={region}/> }
-        {(showWalkways || selected) && walkLines.map(line => <NaverMapPolylineOverlay key={`walk-${line.id}`}
+        {showWalkways && !selected && walkLines.map(line => <NaverMapPolylineOverlay key={`walk-${line.id}`}
           coords={line.coords} width={2} color="#2563eb" />)}
         {markers.map(point => (
           <NaverMapMarkerOverlay key={`intersection-${point.id}`}
@@ -252,19 +245,24 @@ function WalkMap() {
           latitude={crossing.center[1]} longitude={crossing.center[0]} width={20} height={28} zIndex={200}
           isForceShowIcon={true} isHideCollidedMarkers={false} isHideCollidedSymbols={false}
           image={selectedCrossing?.key === crossing.key ? require("./assets/signal-marker-selected.png") : require("./assets/signal-marker.png")} anchor={{ x: 0.5, y: 1 }}
-          caption={{ text: `${crossings.indexOf(crossing) + 1}. 신호등`, textSize: 11 }}
+          caption={{ text: `${crossings.indexOf(crossing) + 1}. ${crossing.diagonal ? '대각선 횡단보도' : '신호등'}`, textSize: 11 }}
           onTap={() => {
-            if(crossing.intersection){setCrossingSelection(null);setMapCrossingKey(null);setSelected(crossing.intersection);
+            if(crossing.intersection && !crossing.diagonal){setCrossingSelection(null);setMapCrossingKey(null);setSelected(crossing.intersection);
               map.current?.animateCameraTo({latitude:crossing.intersection.latitude,longitude:crossing.intersection.longitude,zoom:18});}
             else {setSelected(null);setCrossingSelection({ routeKey: guideKey, key: crossing.key });}
           }} />)}
         {selected&&mapSignalLayer?.id===selected.id&&mapSignalLayer.lines.map(line=>{
           const coords=(line.crossing.displayCoordinates??line.crossing.coordinates).map(([longitude,latitude])=>({latitude,longitude}));
           const select=()=>setMapCrossingKey(line.crossing.key);
+          const isSelected=mapCrossingKey===line.crossing.key;
           return <React.Fragment key={`signal-line-${line.crossing.key}`}>
             <NaverMapPolylineOverlay coords={coords} width={44} color="#00000001" globalZIndex={250000} zIndex={400} onTap={select} />
-            <NaverMapPolylineOverlay coords={coords} width={mapCrossingKey===line.crossing.key?16:12}
-              globalZIndex={250001} zIndex={401}
+            {isSelected && <NaverMapPolylineOverlay coords={coords} width={24} color="#4c1d95"
+              globalZIndex={250002} onTap={select} />}
+            {isSelected && <NaverMapPolylineOverlay coords={coords} width={18} color="#ffffff"
+              globalZIndex={250003} onTap={select} />}
+            <NaverMapPolylineOverlay coords={coords} width={isSelected?14:mapCrossingKey?8:12}
+              globalZIndex={isSelected?250004:250001} zIndex={401}
               color={line.status==='green'?'#16a34a':line.status==='red'?'#dc2626':'#94a3b8'} onTap={select} />
           </React.Fragment>;
         })}
@@ -348,7 +346,7 @@ function WalkMap() {
             setSelected(null); setCrossingSelection(null); setActiveGuide(null); setPosition(null);
           }
         }} />}
-      {guiding && route && submittedEndpoints && <WalkingGuide testBlocked={testBlocked} preferences={preferences} key={`${guideKey}:${testing}`} choices={choiceResult?.choices??[]} collectionCrossings={collectionCrossings} choiceError={choiceResult?.error} signalCycles={signalCycles} testing={testing} testModeEnabled={testModeEnabled} picking={picking} placed={testPoint}
+      {guiding && route && submittedEndpoints && <WalkingGuide testBlocked={testBlocked} preferences={preferences} key={`${guideKey}:${testing}`} choices={choiceResult?.choices??[]} collectionCrossings={collectionCrossings} choiceError={choiceResult?.error} cycleRecords={cycleRecords} signalCycles={signalCycles} testing={testing} testModeEnabled={testModeEnabled} picking={picking} placed={testPoint}
         onPicking={value=>{setPicking(value);if(value){followRef.current=false;setFollowing(false);}}}
         onTesting={value=>{setNavigationRoute(null);setTesting(value && testModeEnabled);setPicking(false);setTestPoint(null);setPosition(null);followRef.current=true;setFollowing(true);}} route={route} destination={submittedEndpoints.destination}
         strategy={previewRoute?.recommended?"recommended":previewRoute?.strategies?.[0]} crossings={crossings} responses={crossingResponses} counts={crossingCounts}
@@ -356,7 +354,7 @@ function WalkMap() {
         onOverview={()=>{followRef.current=false;setFollowing(false);fitRoute();}}
         onFollow={()=>{followRef.current=true;setFollowing(true);if(position?.key===guideKey) map.current?.animateCameraTo({latitude:position.fix.latitude,longitude:position.fix.longitude,zoom:17});}}
         onStop={() => { setEndedCycleSession(guideKey); setActiveGuide(null); setPosition(null); setNavigationRoute(null); }} onPosition={onPosition} />}
-      {selected && <SignalPanel cycles={signalCycles} cached={crossingResponses[selected.id]} key={selected.id} intersection={selected} selectedKey={mapCrossingKey} onShowAll={()=>setMapCrossingKey(null)} onLayerChange={setMapSignalLayer} onClose={() => {setSelected(null);setMapCrossingKey(null);}} />}
+      {selected && <SignalPanel routeCrossings={rawCrossings} cycles={signalCycles} cached={crossingResponses[selected.id]} key={selected.id} intersection={selected} selectedKey={mapCrossingKey} onShowAll={()=>setMapCrossingKey(null)} onLayerChange={setMapSignalLayer} onClose={() => {setSelected(null);setMapCrossingKey(null);}} />}
       {selectedCrossing && <CrossingSignalPanel cycles={signalCycles} crossing={selectedCrossing}
         response={crossingResponses[selectedCrossing.intersection?.id ?? '']} count={crossingCounts[selectedCrossing.intersection?.id ?? '']}
         now={signalNow} onClose={() => setCrossingSelection(null)} />}

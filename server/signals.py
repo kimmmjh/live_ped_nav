@@ -225,7 +225,8 @@ def make_handler(service, places=None, routing=None, subway=None, *, walkability
             if snapshot_source is None:
                 self.reply(404, {'error': 'walkability_unsupported'})
                 return
-            if not self.permits(read_proxy_token):
+            public_remote = isinstance(snapshot_source, RemoteWalkability) and not snapshot_source.token and read_proxy_token is None
+            if not public_remote and not self.permits(read_proxy_token):
                 self.reply(401, {'error': 'read_auth_required'})
                 return
             try:
@@ -330,7 +331,9 @@ def main():
         if walkability is not None:
             parser.error('Choose either --walkability-db or RUBIK_WALKABILITY_SNAPSHOT_URL')
         remote_token = os.getenv('RUBIK_WALKABILITY_UPSTREAM_TOKEN')
-        if not valid_secret(remote_token) or not valid_secret(read_proxy_token):
+        if ((remote_token is not None and not valid_secret(remote_token))
+                or (read_proxy_token is not None and not valid_secret(read_proxy_token))
+                or (remote_token and not read_proxy_token)):
             parser.error('Configure RUBIK_WALKABILITY_UPSTREAM_TOKEN and RUBIK_WALKABILITY_READ_PROXY_TOKEN')
         try:
             with closing(sqlite3.connect(f'{args.road_db.resolve().as_uri()}?mode=ro', uri=True)) as network:
