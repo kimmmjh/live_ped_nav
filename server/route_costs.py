@@ -33,7 +33,10 @@ class RouteObjective:
             raise ValueError('Unknown route strategy')
         self.graph, self.strategy, self.terrain, self.deadline = graph, strategy, terrain, deadline
         levels = preferences or {}
-        self.weights = {key: {"low": 0.7, "normal": 1.0, "high": 1.3}[levels.get(key, "normal")] for key in ("slope", "crossings", "turns")}
+        standard = {"low": 0.7, "normal": 1.0, "high": 1.3}
+        uphill = {"low": 0.5, "normal": 0.7, "high": 1.5}
+        self.weights = {key: scale[levels.get(key, "normal")]
+                        for key, scale in (("slope", uphill), ("crossings", standard), ("turns", standard))}
         self.cache, self.heights = {}, {}
 
     def features(self, identity, a, b):
@@ -49,6 +52,8 @@ class RouteObjective:
             turns = sum(angle(x, y) >= TURN_ANGLE for x, y in zip(dirs, dirs[1:]))
             facilities = {fid for fraction, fid in self.graph.crossing_positions.get(identity, ())
                           if min(a,b)-1e-10 <= fraction <= max(a,b)+1e-10}
+            facilities.update(candidate['id'] for start,end,candidate in self.graph.surveyed_links.get(identity, ())
+                              if min(a,b)<=start+1e-7 and max(a,b)>=end-1e-7)
             # Tagged split links are one continuous crossing; facility IDs take priority.
             if not facilities and self.graph.edges[identity][3]:
                 facilities = {'legacy-crossing'}
@@ -79,15 +84,14 @@ class RouteObjective:
             count = max(1, math.ceil(total / 40))
             heights = [self.elevation(point_at(coords, lengths, total*i/count)) for i in range(count+1)]
             step = total/count
-            # 10m equivalent cost per vertical meter climbed, plus 20 per meter
-            # of height change beyond 8% (both uphill and downhill).
+            climbs = [max(0.0, y-x) for x, y in zip(heights, heights[1:])]
             if self.strategy == 'recommended':
                 # Multiply seconds by the base walking speed to match the search's distance base cost.
-                self.cache[key] = sum(BASE_WALK_SPEED * (5*max(0,y-x) + (0.5*step if abs(y-x)/step > 0.08 else 0))
-                                      for x,y in zip(heights, heights[1:]))
+                self.cache[key] = sum(BASE_WALK_SPEED * (5*climb + (0.5*step if climb/step > 0.08 else 0))
+                                      for climb in climbs)
             else:
-                self.cache[key] = sum(10*max(0, y-x) + 20*max(0, abs(y-x)-step*0.08)
-                                      for x,y in zip(heights, heights[1:]))
+                self.cache[key] = sum(10*climb + 20*max(0, climb-step*0.08)
+                                      for climb in climbs)
         return self.cache[key]
 
     def extra_cost(self, incoming, identity, a, b):
@@ -99,11 +103,13 @@ class RouteObjective:
         prior = self.features(*incoming) if incoming else (None, None, 0, set())
         if self.strategy == 'turns':
             return TURN_COST * (internal + (angle(prior[1], head) >= TURN_ANGLE))
+        new_facilities = facilities-prior[3]
+        new_facilities.update(row['id'] for row in self.graph.joined_crossings(incoming,identity,a,b))
         if self.strategy == 'recommended':
             return (self.weights["slope"] * self.slope_cost(identity,a,b)
-                    + self.weights["crossings"] * BASE_WALK_SPEED * 5*len(facilities-prior[3])
+                    + self.weights["crossings"] * BASE_WALK_SPEED * 5*len(new_facilities)
                     + self.weights["turns"] * BASE_WALK_SPEED * 2*(internal + (angle(prior[1], head) >= TURN_ANGLE)))
-        return CROSSING_COST * len(facilities-prior[3])
+        return CROSSING_COST * len(new_facilities)
 
     def distance_cost(self, meters):
         return meters / RECOMMENDED_DISTANCE_DIVISOR if self.strategy == 'recommended' else meters

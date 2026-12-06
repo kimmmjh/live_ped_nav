@@ -43,14 +43,14 @@ export function observedPhase(signal:Signal, data:Snapshot, elapsed:number) {
   if(!data.fresh || age===null || !Number.isFinite(age) || age<0 || age+elapsed>data.max_age_seconds) return null;
   const badTime=signal.invalid_time || (signal.remaining_seconds!==null && (signal.remaining_seconds>600 || signal.remaining_seconds<0));
   if(!badTime && signal.raw_state!=='permissive-Movement-Allowed') return null;
-  const status=signal.raw_state==='permissive-Movement-Allowed'?'permissive':
+  const status=signal.raw_state==='permissive-Movement-Allowed'?'green':
     signal.raw_state==='stop-And-Remain'?'red':signal.raw_state==='protected-Movement-Allowed'?'green':null;
   if(!status)return null;
   const remaining=badTime||signal.remaining_seconds===null?null:signal.remaining_seconds-elapsed;
   return remaining!==null&&remaining<=0?null:{status,remaining};
 }
 export function phaseText(status:string) {
-  return status==='permissive'?'비보호 신호':status==='red'?'적색':'녹색';
+  return status==='red'?'적색':'녹색';
 }
 
 export function displaySignal(signal: Signal, fresh: boolean, elapsed: number, evidence: Evidence | undefined, now: number, pending = false) {
@@ -62,6 +62,24 @@ export function displaySignal(signal: Signal, fresh: boolean, elapsed: number, e
     return { status: evidence.status === "green" ? "red" : "green", remaining: null };
   }
   return { status: "unknown", remaining: null };
+}
+
+// Use one observed boundary for display only. A failed or delayed refresh cannot start a new countdown.
+export function transitionColor(signal: Signal, data: Snapshot, received: number, now: number, pendingSince?: number) {
+  const seconds = signal.remaining_seconds;
+  if (!data.fresh || isInvalidSignalData(signal, data) || seconds === null || seconds <= 0) return null;
+  const permissive = signal.raw_state === 'permissive-Movement-Allowed';
+  if (!permissive && signal.status !== 'red' && signal.status !== 'green') return null;
+  return pendingColor({status: signal.status, expires: received + seconds * 1000}, now, pendingSince);
+}
+
+export function pendingColor(evidence: Evidence | undefined, now: number, pendingSince?: number) {
+  if (!evidence) return null;
+  const {expires} = evidence;
+  if (now < expires) return null;
+  const awaiting = pendingSince !== undefined && pendingSince <= expires + graceMs && now - pendingSince <= 25000;
+  if (!awaiting && now >= expires + graceMs) return null;
+  return {status: evidence.status === 'red' ? 'green' : 'red', remaining: null};
 }
 
 export function nextPollMs(data: Snapshot, requestMs: number) {

@@ -1,7 +1,7 @@
 import { isInvalidSignalData, type Snapshot } from './signalTiming';
 export type SignalCycle = {
   status: 'red'|'green'; expires: number; observedAt:number;
-  redSeconds?:number; greenSeconds?:number; phaseStartedAt?:number;
+  redSeconds?:number; greenSeconds?:number; phaseStartedAt?:number; verification?: SignalCycle; cacheLearnedAt?: number;
 };
 // Durations are estimates from observed transitions, never the initial remainder.
 export function observeCycle(previous:SignalCycle|undefined,data:Snapshot,direction:string,at:number):SignalCycle|undefined {

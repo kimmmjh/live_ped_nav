@@ -27,7 +27,6 @@ export function MapSettings({ preferences, onChangePreferences, preferencesError
           <View style={styles.row}>
             <View style={styles.description}>
               <Text style={styles.label}>신호등·보행로 보기</Text>
-              <Text style={styles.note}>선택 경로와 경로 주변 신호등은 항상 표시됩니다.</Text>
             </View>
             <Switch accessibilityLabel="일반 신호등과 보행로 표시" value={showMapDetails} onValueChange={onChangeMapDetails}
               trackColor={{ false: '#cbd5e1', true: '#7c3aed' }} />
@@ -35,15 +34,13 @@ export function MapSettings({ preferences, onChangePreferences, preferencesError
           <View style={styles.row}>
             <View style={styles.description}>
               <Text style={styles.label}>테스트 모드</Text>
-              <Text style={styles.note}>GPS 테스트 버튼과 지도 원본 횡단보도 점을 표시합니다. 확대해서 확인하세요. 주황색은 후보 있음, 분홍색은 후보 없음입니다.</Text>
             </View>
             <Switch accessibilityLabel="테스트 모드" value={testModeEnabled} onValueChange={onChangeTestMode}
               trackColor={{ false: '#cbd5e1', true: '#7c3aed' }} />
           </View>
           <View style={styles.counter}>
             <Text style={styles.label}>추천 경로 선호도</Text>
-            <Text style={styles.note}>변경하면 현재 출발·도착지로 경로를 다시 검색합니다.</Text>
-            {([['slope', '경사 피하기'], ['crossings', '횡단보도 줄이기'], ['turns', '회전 줄이기']] as const).map(([key, label]) => <View key={key} style={{marginTop:16}}>
+            {([['slope', '오르막 피하기'], ['crossings', '횡단보도 줄이기'], ['turns', '회전 줄이기']] as const).map(([key, label]) => <View key={key} style={{marginTop:16}}>
               <Text style={styles.label}>{label}</Text>
               <View style={{flexDirection:'row',gap:8,marginTop:8}}>
                 {([['low','적게'],['normal','보통'],['high','많이']] as [PreferenceLevel,string][]).map(([level,text]) => <Pressable key={level}

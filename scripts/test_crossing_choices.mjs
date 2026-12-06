@@ -19,11 +19,17 @@ assert(result.seconds[0]>result.seconds[1]);
 assert.equal(api.compareCrossingChoice(choice,[],{}, {},cache,3,1,0),null,'No changes after entering intersection');
 assert.equal(api.compareCrossingChoice(choice,[],{}, {},{},0,1,0),null,'Wait for all four cycles');
 let state;
-globalThis.cycleHookTest={useState:initial=>[state??=initial,next=>{state=next;}],crossingDirection:c=>c.direction,observeCycle:cycles.observeCycle};
-const hook=await load(compile('useRouteSignalCycles').replace(/^import .* from .*;$/gm,'')+'\nconst {useState,crossingDirection,observeCycle}=globalThis.cycleHookTest;');
+const stored=[{key:'1:n',redSeconds:90,greenSeconds:90,learnedAt:Date.now()}];
+const cacheFunctions=await load(compile('signalCycleCache'));
+globalThis.cycleHookTest={...cacheFunctions, Storage:{getItemSync:()=>JSON.stringify(stored)},
+  useState:initial=>[state??=initial(),next=>{state=next;}],useRef:current=>({current}),useEffect:()=>{},
+  crossingDirection:c=>c.direction,observeCycle:cycles.observeCycle};
+const hook=await load(compile('useRouteSignalCycles').replace(/^import .* from .*;$/gm,'')+'\nconst {Storage,useState,useRef,useEffect,parseCycleRecords,cachedDurations,matchesSchedule,applyCachedDurations,rememberCycle,crossingDirection,observeCycle}=globalThis.cycleHookTest;');
 const cs=[crossing('n',0)];
-hook.useRouteSignalCycles('a',true,cs,{},{});
-state.cycles={'1:n':green,'2:w':green};
-assert.deepEqual(hook.useRouteSignalCycles('b',true,cs,{},{}),{'1:n':green,'2:w':green},'Reroute preserves all directions including absent crossings');
-assert.deepEqual(hook.useRouteSignalCycles('b',false,[],{},{}),{'1:n':green,'2:w':green},'Stopping guidance never clears memory');
+hook.useRouteSignalCycles('a',true,cs,{},{},Date.now());
+state.cycles={'1:n':green};
+const reroute=hook.useRouteSignalCycles('b',true,cs,{},{},Date.now());
+assert.deepEqual(reroute.records,stored,'Reroute retains durations');
+assert.deepEqual(reroute.cycles,{},'Reroute waits for a fresh phase anchor');
+assert.deepEqual(hook.useRouteSignalCycles('b',false,[],{},{},Date.now()).records,stored);
 console.log('Crossing choices and cycle retention passed');

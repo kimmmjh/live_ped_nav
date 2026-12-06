@@ -1,20 +1,21 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Intersection } from "./intersections";
-import { observedPhase, phaseText, displaySignal, nextPollMs, isInvalidSignalData, type Evidence, type Snapshot } from "./signalTiming";
+import { transitionColor, observedPhase, phaseText, displaySignal, nextPollMs, isInvalidSignalData, type Evidence, type Snapshot } from "./signalTiming";
 import { useIntersectionCrossings } from './useIntersectionCrossings';
 import { mapCrossingSignals, type MapCrossingSignal } from './mapCrossingSignals';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { cycleSignal, type SignalCycle } from './signalCycles';
-import { crossingDirection, directionNames } from './routeCrossings';
+import { crossingDirection, directionNames, type RouteCrossing } from './routeCrossings';
 import { crossingDisplay } from './crossingDisplay';
 import { baseUrl, fetchSignalApi } from './signalApi';
 
-export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey, onShowAll, onLayerChange }: {
-  cycles:Record<string,SignalCycle>; cached?:CrossingResponse; intersection: Intersection; onClose: () => void; selectedKey:string|null; onShowAll:()=>void;
+export function SignalPanel({ routeCrossings, cycles, cached, intersection, onClose, selectedKey, onShowAll, onLayerChange }: {
+  routeCrossings:RouteCrossing[]; cycles:Record<string,SignalCycle>; cached?:CrossingResponse; intersection: Intersection; onClose: () => void; selectedKey:string|null; onShowAll:()=>void;
   onLayerChange:(layer:{id:string;lines:MapCrossingSignal[]})=>void;
 }) {
-  const [pending,setPending]=useState(false);
+  const [pendingSince,setPendingSince]=useState<number>();
+  const pending=pendingSince!==undefined;
   const physical=useIntersectionCrossings(intersection);
   const [liveSnapshot, setSnapshot] = useState<{ data: Snapshot; received: number } | null>(null);
   const [evidence, setEvidence] = useState<Record<string, Evidence>>({});
@@ -31,7 +32,7 @@ export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey
   const directions=snapshot?.data.signals??[];
   const complete=directions.length>0&&directions.every(s=>{
     const cycle=cycles[`${intersection.id}:${s.direction}`];
-    return cycle?.redSeconds&&cycle.greenSeconds&&cycle.phaseStartedAt!==undefined;
+    return cycle?.redSeconds&&cycle.greenSeconds&&cycle.phaseStartedAt!==undefined&&!cycle.verification;
   });
   useEffect(()=>{
     if(!foreground)return;
@@ -55,7 +56,7 @@ export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController;
     const poll = async () => {
-      if(active)setPending(true);
+      if(active)setPendingSince(Date.now());
       controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15000);
       const started = Date.now();
@@ -100,7 +101,7 @@ export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey
         setError("신호 서버에 연결할 수 없습니다. 서버 실행과 주소를 확인해 주세요.");
       } finally {
         clearTimeout(timeout);
-        if(active)setPending(false);
+        if(active)setPendingSince(undefined);
         if (active) timer = setTimeout(poll, delay);
       }
     };
@@ -112,13 +113,17 @@ export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey
     };
   }, [intersection.id, foreground, complete]);
 
-  const lines=useMemo(()=>mapCrossingSignals(physical?.crossings??[],foreground&&!error?snapshot:null,evidence,now,pending).map(line=>{
+  const mapCrossings=useMemo(()=>{
+    const active=new Map(routeCrossings.filter(c=>c.intersection?.id===intersection.id && c.roadIds?.length).map(c=>[c.key,c]));
+    return physical?.crossings.map(c=>active.get(c.key)??c)??[];
+  },[physical,routeCrossings,intersection.id]);
+  const lines=useMemo(()=>mapCrossingSignals(mapCrossings,foreground&&!error?snapshot:null,evidence,now,pending).map(line=>{
     const direction=crossingDirection(line.crossing,snapshot?.data);
     const predicted=foreground&&line.crossing.hasSignal&&direction&&cycleSignal(cycles[`${intersection.id}:${direction}`],now);
     return predicted?{...line,...predicted,invalid:false}:line;
-  }),[physical,foreground,error,snapshot,evidence,now,pending,cycles,intersection.id]);
+  }),[mapCrossings,foreground,error,snapshot,evidence,now,pending,cycles,intersection.id]);
   useEffect(()=>{onLayerChange({id:intersection.id,lines});},[intersection.id,lines,onLayerChange]);
-  const multiple=(snapshot?.data.signals.length??0)>1;
+  const multiple=(snapshot?.data.signals.length??0)>1 || lines.some(line=>line.crossing.referenceDirection!==undefined);
   const chosen=multiple?lines.find(line=>line.crossing.key===selectedKey):undefined;
   const overview=(snapshot?.data.signals??[]).map((signal,index)=>{
     const invalid=isInvalidSignalData(signal,snapshot!.data);
@@ -126,7 +131,7 @@ export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey
     const usable=foreground&&!error&&snapshot!.data.fresh&&!invalid&&(signal.remaining_seconds!==null||
       (snapshot!.data.data_age_seconds!==null&&snapshot!.data.data_age_seconds+elapsed<=snapshot!.data.max_age_seconds));
     const predicted=foreground?cycleSignal(cycles[`${intersection.id}:${signal.direction}`],now):null;
-    const shown=predicted??(foreground&&!error?observedPhase(signal,snapshot!.data,elapsed):null)??displaySignal(signal,usable,elapsed,invalid?undefined:evidence[signal.direction],now,pending);
+    const shown=predicted??(foreground&&!error?observedPhase(signal,snapshot!.data,elapsed):null)??(foreground&&!error?transitionColor(signal,snapshot!.data,snapshot!.received,now,pendingSince):null)??displaySignal(signal,usable,elapsed,invalid?undefined:evidence[signal.direction],now,pending);
     return {key:signal.direction,label:directionNames[signal.direction]??`신호 ${index+1}`,...shown,invalid};
   });
   const rows=chosen?[{key:chosen.crossing.key,label:`${crossingDisplay(chosen.crossing).label} · ${crossingDisplay(chosen.crossing).axis}`,
@@ -141,7 +146,6 @@ export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey
         </Pressable>
       </View>
       <Text style={styles.note}>itstId: {intersection.id}</Text>
-      {chosen&&<Text style={styles.orientation}>↑ 북쪽 · 지도와 같은 방향</Text>}
       {physical?.error&&<Text style={styles.note}>{physical.error}</Text>}
       {snapshot?.data.mock && <Text style={styles.warning}>테스트용 합성 신호 · 실제 신호가 아닙니다</Text>}
       <ScrollView style={styles.signals}>
@@ -156,7 +160,7 @@ export function SignalPanel({ cycles, cached, intersection, onClose, selectedKey
           <View style={styles.direction}><Text style={styles.directionTitle}>{row.label}</Text></View>
           <View style={styles.signalValue}><Text style={{fontSize:20,fontWeight:'700',color:row.status==='green'?'#15803d':row.status==='red'?'#b91c1c':'#64748b'}}>
             {row.status!=='unknown'?phaseText(row.status):row.invalid?'invalid data':'확인 불가'}
-          </Text>{row.status!=='unknown'&&row.remaining!==null&&<Text style={styles.directionTitle}>{Math.ceil(row.remaining)}초 후 전환</Text>}</View>
+          </Text>{row.status!=='unknown'&&row.remaining!==null&&<Text style={styles.directionTitle}>{Math.ceil(row.remaining)}초 남음</Text>}</View>
         </View>)}
       </ScrollView>
     </View>
@@ -172,7 +176,6 @@ const styles = StyleSheet.create({
   warning: { color: "#b45309", fontWeight: "700", marginVertical: 6 },
   signals: { maxHeight: 220, marginVertical: 8 },
   row: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 10 },
-  orientation: {fontSize:13,fontWeight:"600",color:"#475569",marginTop:8},
   direction: {flex:1}, directionTitle: {fontSize:14,lineHeight:23,color:"#334155"},
   signalValue: { flex: 1, marginLeft: 16, alignItems: "flex-end" },
 });

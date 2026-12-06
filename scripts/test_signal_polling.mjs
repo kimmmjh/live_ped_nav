@@ -5,7 +5,7 @@ const url=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base6
 const compile=name=>ts.transpileModule(fs.readFileSync(new URL(`../mobile/src/${name}.ts`,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const guidance=new URL('../mobile/src/walkingGuidance.ts',import.meta.url).href;
 const matches=JSON.parse(fs.readFileSync(new URL('../mobile/assets/intersection_signal_matches.json',import.meta.url),'utf8'));
-const crossings=url(compile('routeCrossings').replace("import signalMatches from '../assets/intersection_signal_matches.json';",`const signalMatches = ${JSON.stringify(matches)};`).replace("'./walkingGuidance'",JSON.stringify(guidance)));
+const crossings=url(compile('routeCrossings').replace("'../assets/crosswalk_axes.json'",JSON.stringify(new URL('../mobile/assets/crosswalk_axes.json',import.meta.url).href)+" with { type: 'json' }").replace("import signalMatches from '../assets/intersection_signal_matches.json';",`const signalMatches = ${JSON.stringify(matches)};`).replace("'./walkingGuidance'",JSON.stringify(guidance)));
 const {routePollingIds}=await import(url(compile('signalPolling').replace("'./signalTiming'",JSON.stringify(new URL('../mobile/src/signalTiming.ts',import.meta.url).href)).replace("'./routeCrossings'",JSON.stringify(crossings)).replace("'./walkingGuidance'",JSON.stringify(guidance))));
 const center=[126.94,37.57],intersection={id:'1',longitude:center[0],latitude:center[1]};
 const north={key:'n',intersection,coordinates:[[126.9399,37.5702],[126.9401,37.5702]],along:500,endAlong:520};
@@ -40,3 +40,4 @@ assert.deepEqual(previewPoll(),['1'],'An ended route still retries its displayed
 assert.deepEqual(routePollingIds([north],responses,{},cycles,null,10000,true),[],'A completed timer needs no retry');
 responses['1'].data.signals[0].remaining_seconds=20;
 assert.deepEqual(previewPoll(),[],'A recovered preview returns to idle');
+assert.deepEqual(poll([north],{'1:et':{...complete,verification:{}}},null),['1'],'Keep polling while the stored durations are being checked');

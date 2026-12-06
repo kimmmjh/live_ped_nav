@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlencode
 
 from rubik_pi.server.access_gateway import Credentials, Gateway, GatewayHandler
 from scripts.build_walk_network import build
+from server.remote_walkability import RemoteWalkability
 from server.routing import RouteService
 from server.signals import make_handler
 from server.walkability import WalkabilityError, WalkabilityStore, network_sha256, prepare_network_replacement
@@ -186,6 +187,17 @@ class WalkabilityTests(unittest.TestCase):
         with patch('server.walkability.VIEW_LIMIT', 0):
             self.assertFalse(self.store.viewport(query(BBOX))['truncated'])
 
+    def test_simulated_closure_is_request_local(self):
+        code, simulated = self.routing.get(query({**ROUTE, 'test_blocked': '123'}))
+        self.assertEqual(code, 200)
+        for route in simulated['routes']:
+            self.assertNotIn(123, [link['id'] for link in route['links']])
+        self.assertEqual(self.store.snapshot(), {})
+        code, normal = self.routing.get(query(ROUTE))
+        self.assertEqual(code, 200)
+        self.assertIn(123, [link['id'] for link in normal['routes'][0]['links']])
+        self.assertEqual(self.routing.get(query({**ROUTE, 'test_blocked': 'x'}))[0], 400)
+
     def test_bbox_exact_geometry_and_truncation(self):
         self.complete(1, 'blocked', 'blocked')
         self.assertFalse(line_intersects_bbox([(0, 1), (1, 0)], (.8, .8, .9, .9)))
@@ -247,6 +259,33 @@ class WalkabilityTests(unittest.TestCase):
             self.store.record(event(3, i, 'passable', lat=37.5704))
         self.store.record(end(3, 2))
         self.assertEqual(set(self.store.snapshot()), {100})
+
+    def test_remote_snapshot_drives_map_and_routing(self):
+        field = make_handler(Mock(), walkability=self.store, read_proxy_token=READ)
+        with serving(ThreadingHTTPServer(('127.0.0.1', 0), field)) as upstream:
+            url = f'http://127.0.0.1:{upstream}/v1/walkability/snapshot'
+            source = RemoteWalkability(url, READ, self.store.network_sha256)
+            navigation = make_handler(Mock(), routing=RouteService(self.network, source),
+                                      snapshot_source=source, read_proxy_token=PROXY)
+            with serving(ThreadingHTTPServer(('127.0.0.1', 0), navigation)) as port:
+                for session, verdict in [(1, 'blocked'), (2, 'passable')]:
+                    self.complete(session, verdict, verdict)
+                    source.refresh_at = 0
+                    status, document = request(port, '/v1/walkability/snapshot', token=PROXY)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(document, self.store.snapshot_document())
+                    source.refresh_at = 0  # the route read revalidates with If-None-Match
+                    status, result = request(port, '/routes?' + urlencode(ROUTE))
+                    self.assertEqual(status, 200)
+                    route_ids = [[link['id'] for link in path['links']] for path in result['routes']]
+                    if verdict == 'blocked':
+                        self.assertTrue(all(123 not in ids for ids in route_ids))
+                    else:
+                        self.assertIn(123, route_ids[0])
+                source.network_hash = 'different'
+                source.etag = None
+                source.refresh_at = 0
+                self.assertEqual(request(port, '/routes?' + urlencode(ROUTE))[0], 503)
 
     def test_gateway_keeps_upload_and_read_separate(self):
         creds = Credentials(self.root / 'access.db')

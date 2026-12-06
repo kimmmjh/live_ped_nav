@@ -5,7 +5,6 @@ from pathlib import Path
 import tempfile
 import unittest
 from scripts.build_walk_network import build
-from scripts.add_daehwa_walk_links import supplement
 import sqlite3
 from server.routing import RouteService, WalkingGraph, RouteError, check_road_database, slice_line
 from server.signals import make_handler
@@ -72,31 +71,6 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(result['distance_m'], 50)
         self.assertEqual(result['coordinates'], [start, end])
         self.assertEqual(self.graph.route(start, start)['distance_m'], 0)
-
-    def test_alley_joins_existing_road_without_bypassing_a_closure(self):
-        junction, destination = [126.9405, 37.57], [126.9405, 37.5708]
-        with sqlite3.connect(self.path) as db:
-            db.execute('UPDATE roads SET coordinates = ? WHERE id = 10', (json.dumps([self.a, junction, self.b]),))
-        db.close()
-        source = self.path.with_name('alley.geojson')
-        source.write_text(json.dumps({
-            'features': [{'properties': {'lnkg_id': 15, 'bgng_lnkg_id': 7, 'end_lnkg_id': 8,
-                                        'lnkg_len': 90, 'crswk': 0},
-                          'geometry': {'type': 'LineString', 'coordinates': [junction, destination]}}],
-            'road_junctions': [{'road_id': 10, 'vertex_index': 1, 'node_id': 7}],
-        }))
-        expanded = self.path.with_name('expanded.db')
-        supplement(self.path, expanded, source)
-        graph = WalkingGraph(expanded)
-        forward = graph.route(self.a, destination)
-        reverse = graph.route(destination, self.a)
-        self.assertEqual(forward['distance_m'], 140)
-        self.assertEqual(forward['coordinates'], [self.a, junction, destination])
-        self.assertEqual(reverse['coordinates'], list(reversed(forward['coordinates'])))
-        self.assertEqual([link['id'] for link in forward['links']], [10, 15])
-        self.assertAlmostEqual(forward['links'][0]['to_fraction'], .5)
-        with self.assertRaises(RouteError):
-            graph.route(self.a, destination, blocked={10})
 
     def test_disconnected_and_outside(self):
         with self.assertRaises(RouteError):

@@ -13,27 +13,42 @@ assert.equal(recentWalkSpeed([fix,{...fix,timestamp:1000,speed:2}],1000).speed,1
 const data={id:'1',fresh:true,mock:false,signals:[{direction:'nt',status:'green',remaining_seconds:35}]};
 const check=(remaining=35,distance=40,length=12,speed=1.3,elapsed=0)=>paceAdvice({...data,signals:[{...data.signals[0],remaining_seconds:remaining}]},'nt',elapsed,distance,length,speed);
 assert(check());
-assert.equal(check().arrivalOnly,false);
-assert(paceAdvice({...data,signals:[{...data.signals[0],remaining_seconds:25}]},'nt',0,40,undefined,1.3)?.arrivalOnly);
+assert.equal(check().approachSeconds,40/(1.3*2.3));
+assert.equal(check().crossingSeconds,12/(1.3*1.5));
+assert.equal(paceAdvice(data,'nt',0,40,undefined,1.3),null);
 assert(check(40,80,12,2),'More than 60m away is allowed');
+assert(check(65,110,12,1),'At 110m the next crossing is eligible');
+assert.equal(check(65,110.1,12,1),null,'Outside 110m the same signal cannot trigger advice');
 assert(check(5,5,3,1.5),'Closer than 15m is allowed');
 assert(check(21,60,12,3),'Running faster than 2m/s is allowed');
 assert(check(65,40,12,1.3,30),'Countdown stays usable beyond the old 10-second cutoff');
 assert.equal(check(35,40,12,1.3,35),null,'Expired green is not extrapolated');
 assert.equal(check(100),null,'No advice if current speed already suffices');
-assert.equal(check(10),null,'No advice if 250% still misses');
+assert.equal(check(10),null,'No advice if the faster pace still misses');
 assert.equal(check(35,40,12,0),null);
 assert.equal(check(3500),null);
 assert.equal(paceAdvice({...data,signals:[{...data.signals[0],status:'red'}]},'nt',0,40,12,1.3),null);
 assert.equal(paceAdvice({...data,fresh:false},'nt',0,40,12,1.3),null);
-assert(check(13,30,0,1),'Exactly 250% is enough with the one-second margin');
-assert.equal(check(12.99,30,0,1),null);
-console.log('Pace advice: relaxed distance/speed limits, countdown expiry and 250% boundary passed');
+assert(check(25,30,15,1),'30m at 2.3m/s plus 10s crossing and 1s margin fits within 25s');
+assert.equal(check(24,30,15,1),null);
+assert(check(46,30,15,1),'Walking would finish with only one second left');
+assert.equal(check(49,30,15,1),null,'Four seconds left at walking pace is sufficient');
+console.log('Pace advice: relaxed distance/speed limits, countdown expiry and approach and crossing boundaries passed');
 
-const notice={arrivalOnly:true};
+const notice=true;
 const held=holdPaceNotice(null,'crossing-a',notice,1000);
-assert.equal(holdPaceNotice(held,'crossing-a',null,30999),held,'Changing speed keeps the notice for 30 seconds');
+assert.equal(holdPaceNotice(held,'crossing-a',false,30999),held,'Changing speed keeps the notice for 30 seconds');
 assert.equal(holdPaceNotice(held,'crossing-a',notice,2000),held,'Repeated eligibility does not restart the hold timer');
-assert.equal(holdPaceNotice(held,'crossing-a',null,31000),null,'Notice expires after 30 seconds');
-assert.equal(holdPaceNotice(held,'crossing-b',null,2000),null,'Passing a crossing clears its notice');
+assert.equal(holdPaceNotice(held,'crossing-a',false,31000),null,'Notice expires after 30 seconds');
+assert.equal(holdPaceNotice(held,'crossing-b',false,2000),null,'Passing a crossing clears its notice');
 assert.equal(holdPaceNotice(held,null,notice,2000),null,'Stopping guidance clears the notice');
+
+const redPace=(red,green,distance,length,elapsed=0)=>paceAdvice({
+  ...data,signals:[{direction:'nt',status:'red',remaining_seconds:red}]
+},'nt',elapsed,distance,length,1,green);
+assert(redPace(20,30,60,12),'Approaching during red can catch the next green at a faster pace');
+assert.equal(redPace(20,30,30,12),null,'Walking already catches the next green');
+assert.equal(redPace(20,9,24,15),null,'A fast approach still has to wait for green before crossing');
+assert.equal(redPace(20,10,15,12),null,'Do not prompt a faster approach just to wait at the curb');
+assert.equal(redPace(20,undefined,60,12),null,'Unknown green duration');
+assert.equal(redPace(20,30,60,12,21),null,'Expired red observation');

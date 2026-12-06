@@ -5,7 +5,7 @@ export function routeLengths(line: Coord[]) {
   for(let i=0;i<line.length;i++) lengths.push(i?lengths[i-1]+meters(line[i-1],line[i]):0);
   return lengths;
 }
-function pointAt(line: Coord[], lengths: number[], at: number): Coord {
+export function pointAt(line: Coord[], lengths: number[], at: number): Coord {
   for (let i=1;i<line.length;i++) if (at<=lengths[i]) {
     const span=lengths[i]-lengths[i-1], t=span ? Math.max(0,(at-lengths[i-1])/span) : 0;
     return [line[i-1][0]+t*(line[i][0]-line[i-1][0]),line[i-1][1]+t*(line[i][1]-line[i-1][1])];
