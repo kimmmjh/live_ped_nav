@@ -70,6 +70,7 @@ temp/
 rubik_pi/MEMORY.md
 rubik_pi/RNAVIGATION_PORTING.md
 rubik_pi/RUBIK_PI3_HANDOFF.md
+PRESENTATION_HANDOFF.md
 
 # Local Codex and Claude Code collaboration files
 /AGENTS.md
@@ -79,3 +80,6 @@ rubik_pi/RUBIK_PI3_HANDOFF.md
 
 server_backup/
 server_key/
+
+*.pdf
+presentation/
