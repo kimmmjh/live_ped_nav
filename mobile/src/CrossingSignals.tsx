@@ -4,6 +4,7 @@ import { crossingMatch, directionNames, uniqueSignalMarkers, type RouteCrossing 
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { cycleSignal, type SignalCycle } from './signalCycles';
 import { pendingColor, transitionColor, observedPhase, phaseText, isInvalidSignalData } from './signalTiming';
+import { color, radius, type, ui } from './uiTheme';
 
 export function crossingLabel(crossing: RouteCrossing, response: CrossingResponse | undefined, now: number, count?: number, cycles?: Record<string,SignalCycle>) {
   if (crossing.diagonal && !crossing.referenceDirection) return '대각선 신호 연결 미확인';
@@ -39,7 +40,9 @@ export function CrossingSignals({ crossings, responses, counts, cycles, testMode
 }) {
   const signals = uniqueSignalMarkers(crossings, responses, counts);
   return <View style={styles.panel}>
-    {!signals.length ? <Text style={styles.note}>이 경로에서 보행등이 확인된 횡단보도가 없습니다.</Text> :
+    <Text numberOfLines={1} style={styles.section}>
+      {signals.length ? `경로 횡단보도 ${signals.length}곳` : '이 경로에서 보행등이 확인된 횡단보도가 없습니다.'}</Text>
+    {signals.length > 0 &&
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         {signals.map((crossing, index) => {
           const id=crossing.intersection?.id;
@@ -47,20 +50,25 @@ export function CrossingSignals({ crossings, responses, counts, cycles, testMode
           const direction=crossingMatch(crossing,response?.data,id?counts[id]:undefined).direction;
           const predicted=id&&direction?cycleSignal(cycles[`${id}:${direction}`],now):null;
           const label=crossingLabel(crossing,response,now,id?counts[id]:undefined,cycles);
-          return <Pressable key={crossing.key} style={styles.card} accessibilityRole="button"
+          return <Pressable key={crossing.key} accessibilityRole="button"
+            style={({ pressed }) => [styles.card, pressed && ui.pressed]}
             onPress={() => onSelect(crossing)}>
             <Text numberOfLines={1} style={styles.name}>{index + 1}. {crossing.facilityName || crossing.intersection?.name || '횡단보도'}</Text>
             {testModeEnabled&&(!crossing.diagonal || direction)&&<Text style={styles.note}>{predicted?'주기 예측':'실시간 · 주기 수집 중'}</Text>}
-            <Text style={[styles.value, label.includes('녹색') ? {color:'#15803d'} : label.includes('적색') ? {color:'#b91c1c'} : null]}>{label}</Text>
+            <Text numberOfLines={1} style={[styles.value, label.includes('녹색') ? styles.green : label.includes('적색') ? styles.red : null]}>{label}</Text>
           </Pressable>;
         })}
       </ScrollView>}
   </View>;
 }
 const styles = StyleSheet.create({
-  panel: { backgroundColor: 'white', borderRadius: 12, padding: 10, marginBottom: 8 },
-  note: { color: '#64748b', fontSize: 11, marginBottom: 4 },
-  card: { width: 190, padding: 8, marginRight: 8, borderRadius: 8, backgroundColor: '#f5f3ff' },
-  name: { color: '#334155', fontSize: 12 },
-  value: { color: '#6d28d9', fontWeight: '700', fontSize: 14, marginTop: 4 },
+  panel: { paddingTop: 4 },
+  section: { ...type.section, marginBottom: 8 },
+  note: { ...type.note, fontSize: 11, lineHeight: 16 },
+  card: { width: 190, minHeight: 44, justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 12,
+    marginRight: 8, borderRadius: radius.control, borderWidth: 1, borderColor: color.controlBorder },
+  name: type.label,
+  value: { ...type.label, ...type.number, color: color.muted, marginTop: 2 },
+  green: { color: color.textSuccess },
+  red: { color: color.textError },
 });

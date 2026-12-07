@@ -7,6 +7,7 @@ import { pendingColor, transitionColor, observedPhase, phaseText, isInvalidSigna
 import { estimateWait } from './walkingGuidance';
 import { formatDistance } from './navigation';
 import type { CrossingResponse } from './useRouteCrossingSignals';
+import { color, radius, type, ui } from './uiTheme';
 
 export function NavigationSignals({crossings,responses,counts,cycles,along,speed,now,subwayCard,chooseDirection,testModeEnabled}:{
   testModeEnabled:boolean; subwayCard?:React.ReactNode; chooseDirection?:boolean;
@@ -52,12 +53,12 @@ export function NavigationSignals({crossings,responses,counts,cycles,along,speed
         const realWait=live&&usable&&response?.data&&direction?estimateWait(response.data,direction,elapsed,distance,speed)?.wait:null;
         const greenWait=current?.status==='green'&&eta!==null&&current.remaining!==null&&eta<current.remaining?0:null;
         const wait=realWait??greenWait??(eta!==null?cycleWait(cycle,now,eta):null);
-        const color=current?.status==='red'?'#b91c1c':current?.status==='green'?'#15803d':'#475569';
+        const tint=current?.status==='red'?color.textError:current?.status==='green'?color.textSuccess:color.muted;
         return <View key={crossing.key} style={[styles.card,{width:Math.max(180,width-24)}]}>
           <View style={styles.header}><Text style={styles.small}>{index===0?'다음 신호등':`${index+1}번째 신호등`} · {formatDistance(distance)}</Text>
             {testModeEnabled&&(!crossing.diagonal || direction)&&<Text style={styles.badge}>{live?'실시간':'주기 예측'}</Text>}</View>
           <Text numberOfLines={1} style={styles.name}>{crossing.facilityName||crossing.intersection?.name||'횡단보도'}{direction?` · ${directionNames[direction]??direction}`:''}</Text>
-          <Text style={[styles.signal,{color}]}>{current?`${phaseText(current.status)}${current.remaining===null?'':` · ${Math.ceil(current.remaining)}초 남음`}`:crossing.diagonal&&!direction?'대각선 신호 연결 미확인':response?.error?'신호 조회 오류':!direction?'방위 매칭 대기':'새 신호 응답 대기'}</Text>
+          <Text style={[styles.signal,{color:tint}]}>{current?`${phaseText(current.status)}${current.remaining===null?'':` · ${Math.ceil(current.remaining)}초 남음`}`:crossing.diagonal&&!direction?'대각선 신호 연결 미확인':response?.error?'신호 조회 오류':!direction?'방위 매칭 대기':'새 신호 응답 대기'}</Text>
           {wait!==null&&<Text style={styles.wait}><EstimatedTime seconds={wait} now={now}/> 대기 예상</Text>}
         </View>;
       })}
@@ -65,4 +66,13 @@ export function NavigationSignals({crossings,responses,counts,cycles,along,speed
     </ScrollView>
   </View>;
 }
-const styles=StyleSheet.create({container:{marginTop:12},card:{backgroundColor:'#f8fafc',borderRadius:12,padding:10},header:{flexDirection:'row',justifyContent:'space-between',gap:8},small:{fontSize:11,color:'#64748b'},badge:{fontSize:10,color:'#7c3aed'},name:{fontSize:12,color:'#475569',marginTop:5},signal:{fontSize:17,fontWeight:'700',marginTop:5},wait:{fontSize:12,color:'#92400e',marginTop:5}});
+const styles = StyleSheet.create({
+  container: { marginTop: 4 },
+  card: { ...ui.card, backgroundColor: color.canvas, borderRadius: radius.control, padding: 10, gap: 3 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  small: type.note,
+  badge: { ...type.note, fontWeight: '600' },
+  name: type.label,
+  signal: { ...type.label, ...type.number, fontSize: 16 },
+  wait: type.note,
+});

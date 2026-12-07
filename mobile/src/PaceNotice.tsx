@@ -1,6 +1,7 @@
 import { cycleSignal, type SignalCycle } from './signalCycles';
 import React, { useState } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
+import { color, radius, type } from './uiTheme';
 import { crossingDirection, paceExtent, type RouteCrossing } from './routeCrossings';
 import type { CrossingResponse } from './useRouteCrossingSignals';
 import { paceAdviceRangeMeters, assessSignalPace, assessPaceAdvice, type PaceAssessment, holdPaceNotice, type HeldPaceNotice } from './paceAdvice';
@@ -37,12 +38,13 @@ export function usePaceNotice({cycles,crossings,responses,counts,along,fix,now,e
   if(visible!==held) setHeld(visible);
   if(!visible&&!testModeEnabled) return null;
   if(visible) {
-    return <Text accessibilityLiveRegion="polite" numberOfLines={1} adjustsFontSizeToFit
-      style={{marginTop:6,paddingVertical:6,paddingHorizontal:8,backgroundColor:'#5b21b6',color:'#fff',fontSize:16,fontWeight:'800',textAlign:'center'}}>
-      조금 서두르면 다음 횡단보도 안기다려도 돼요.
-    </Text>;
+    return <View accessibilityLiveRegion="polite" style={{padding:10,borderRadius:radius.control,backgroundColor:color.warningTint}}>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[type.label,{color:color.warning,fontSize:16,textAlign:'center'}]}>
+        조금 서두르면 다음 횡단보도 안기다려도 돼요.
+      </Text>
+    </View>;
   }
-  return <Text numberOfLines={1} style={{marginTop:4,fontSize:12,color:'#475569'}}>
+  return <Text numberOfLines={1} style={type.note}>
     {`속도 판정 · ${assessment.reason}`}
   </Text>;
 }

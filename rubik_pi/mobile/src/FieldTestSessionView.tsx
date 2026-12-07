@@ -11,7 +11,7 @@ import { getSavedFieldTestPhoto, getSavedFieldTestSessionRecords, saveFieldTestP
 import { ActionButton } from './ActionButton';
 import { modelDateText } from './phoneModel';
 import { StatusTag } from './StatusTag';
-import { color, radius, type, ui } from './uiTheme';
+import { color, mapCaption, radius, type, ui } from './uiTheme';
 import {
   aggregateLinkUpdates, aheadOf, headingText, linkChange, linkCountsText, linkUpdateText, matchSessionWalkways, minLinkJudgments,
   metersBetween, searchRadiusM, walkwayShortText, type LinkUpdate, type WalkwayMatch,
@@ -371,7 +371,7 @@ export function FieldTestSessionView({ session, connection, onBack }: {
               return <NaverMapMarkerOverlay key={group.items[0].record.id} latitude={group.latitude} longitude={group.longitude}
                 width={focused ? 28 : 20} height={focused ? 38 : 27} zIndex={focused ? 10 : severity[verdict]}
                 image={{ symbol: pinSymbols[verdict] }}
-                caption={marker ? { text: marker, textSize: 11 } : undefined}
+                caption={marker ? { ...mapCaption, text: marker, textSize: 11 } : undefined}
                 isHideCollidedCaptions={true} onTap={() => openPoint(group)} />;
             })}
           </NaverMapView>

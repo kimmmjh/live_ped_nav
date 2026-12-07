@@ -4,7 +4,11 @@ import * as Location from 'expo-location';
 import { ensureWalkLocationAccess } from './currentLocation';
 import { usableFix, type Fix } from './walkingGuidance';
 
-export function useForegroundWalk(enabled = true) {
+const locationWaitMs = 15000;
+const waitingError = '안내에 쓸 수 있는 GPS 위치를 아직 받지 못했습니다. 신호가 잘 잡히는 곳에서 잠시 기다려 주세요.';
+
+// One subscription serves the map's location dot and walking guidance; `retry` restarts it after an error.
+export function useForegroundWalk(enabled = true, retry = 0) {
   const [publishedAt, setPublishedAt] = useState(0);
   const [samples, setSamples] = useState<Fix[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -21,12 +25,14 @@ export function useForegroundWalk(enabled = true) {
     let watcher: Location.LocationSubscription | undefined;
     let pending: Fix | null = null;
     let lastTimestamp = -Infinity;
+    let lastPublishedAt = Date.now();
     const publish = () => {
       if (!active || !pending || pending.timestamp <= lastTimestamp) return;
       const fix = pending;
       if (!usableFix(fix, Date.now())) return;
       lastTimestamp = fix.timestamp;
-      setPublishedAt(Date.now());
+      lastPublishedAt = Date.now();
+      setPublishedAt(lastPublishedAt);
       setError(null);
       setSamples(previous => [...previous.filter(p => p.timestamp < fix.timestamp && fix.timestamp - p.timestamp <= 65000), fix].slice(-70));
     };
@@ -52,6 +58,7 @@ export function useForegroundWalk(enabled = true) {
 
     function tick() {
       publish();
+      if (Date.now() - lastPublishedAt >= locationWaitMs) setError(waitingError);
       if (Platform.OS !== 'android' || polling || Date.now() - lastWatchFixAt < 5000) return;
       polling = true;
       void Location.getCurrentPositionAsync(options)
@@ -63,7 +70,7 @@ export function useForegroundWalk(enabled = true) {
       try {
         await ensureWalkLocationAccess();
         if (!active) return;
-        lastWatchFixAt = Date.now();
+        lastWatchFixAt = lastPublishedAt = Date.now();
         timer = setInterval(tick, 1000);
         watcher = await Location.watchPositionAsync(options, location => accept(location, true), () => {
           if (active && Platform.OS !== 'android') setError('현재 위치를 읽지 못했습니다. 안내를 종료한 뒤 다시 시작해 주세요.');
@@ -75,6 +82,6 @@ export function useForegroundWalk(enabled = true) {
     }
     void start();
     return () => { active = false; clearInterval(timer); watcher?.remove(); };
-  }, [foreground, enabled]);
+  }, [foreground, enabled, retry]);
   return { samples, error, foreground, publishedAt };
 }

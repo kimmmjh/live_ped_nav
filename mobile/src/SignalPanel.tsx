@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { IconButton } from "./Icon";
+import { StatusTag } from "./StatusTag";
+import { color, radius, type, ui } from "./uiTheme";
 import type { Intersection } from "./intersections";
 import { transitionColor, observedPhase, phaseText, displaySignal, nextPollMs, isInvalidSignalData, type Evidence, type Snapshot } from "./signalTiming";
 import { useIntersectionCrossings } from './useIntersectionCrossings';
@@ -139,43 +142,50 @@ export function SignalPanel({ routeCrossings, cycles, cached, intersection, onCl
 
   return (
     <View style={styles.panel}>
+      <View style={ui.handle} />
       <View style={styles.header}>
-        <Text style={styles.title}>{intersection.name}</Text>
-        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="신호 정보 닫기" style={styles.close}>
-          <Text>닫기</Text>
-        </Pressable>
+        <Text accessibilityRole="header" style={styles.title}>{intersection.name}</Text>
+        <IconButton name="close" label="신호 정보 닫기" onPress={onClose} />
       </View>
       <Text style={styles.note}>itstId: {intersection.id}</Text>
       {physical?.error&&<Text style={styles.note}>{physical.error}</Text>}
       {snapshot?.data.mock && <Text style={styles.warning}>테스트용 합성 신호 · 실제 신호가 아닙니다</Text>}
       <ScrollView style={styles.signals}>
-        {!foreground ? <Text>앱으로 돌아오면 다시 조회합니다.</Text> : error ? <Text>{error}</Text> : !snapshot ?
-          <Text>신호 조회 중…</Text> : snapshot.data.signals.length === 0 ?
-            Object.keys(evidence).length === 0 ? <Text>현재 보행 신호 정보가 없습니다. 다시 조회 중입니다.</Text> : null : null}
+        {!foreground ? <Text style={type.body}>앱으로 돌아오면 다시 조회합니다.</Text> : error ? <Text style={ui.error}>{error}</Text> : !snapshot ?
+          <Text style={type.body}>신호 조회 중…</Text> : snapshot.data.signals.length === 0 ?
+            Object.keys(evidence).length === 0 ? <Text style={type.body}>현재 보행 신호 정보가 없습니다. 다시 조회 중입니다.</Text> : null : null}
         {chosen&&<View style={styles.header}>
           <Text style={styles.note}>선택한 횡단보도</Text>
-          {chosen&&<Pressable accessibilityRole="button" onPress={onShowAll} style={styles.close}><Text>전체 보기</Text></Pressable>}
+          <Pressable accessibilityRole="button" onPress={onShowAll} hitSlop={4}
+            style={({ pressed }) => [styles.showAll, pressed && ui.pressed]}><Text style={styles.showAllText}>전체 보기</Text></Pressable>
         </View>}
-        {rows.map(row=><View key={row.key} style={styles.row}>
-          <View style={styles.direction}><Text style={styles.directionTitle}>{row.label}</Text></View>
-          <View style={styles.signalValue}><Text style={{fontSize:20,fontWeight:'700',color:row.status==='green'?'#15803d':row.status==='red'?'#b91c1c':'#64748b'}}>
-            {row.status!=='unknown'?phaseText(row.status):row.invalid?'invalid data':'확인 불가'}
-          </Text>{row.status!=='unknown'&&row.remaining!==null&&<Text style={styles.directionTitle}>{Math.ceil(row.remaining)}초 남음</Text>}</View>
-        </View>)}
+        {rows.map(row=>{
+          const label=row.status!=='unknown'?phaseText(row.status):row.invalid?'invalid data':'확인 불가';
+          return <View key={row.key} style={styles.row}>
+            <Text style={styles.direction}>{row.label}</Text>
+            <View style={styles.signalValue}>
+              <StatusTag label={`${label}${row.status!=='unknown'&&row.remaining!==null?` · ${Math.ceil(row.remaining)}초 남음`:''}`}
+                tone={row.status==='green'?'positive':row.status==='red'?'danger':'neutral'} />
+            </View>
+          </View>;
+        })}
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  panel: { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", padding: 20, paddingBottom: 72, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  title: { fontSize: 19, fontWeight: "700", flex: 1 },
-  close: { padding: 12 },
-  note: { fontSize: 12, color: "#475569", marginVertical: 6 },
-  warning: { color: "#b45309", fontWeight: "700", marginVertical: 6 },
-  signals: { maxHeight: 220, marginVertical: 8 },
-  row: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 10 },
-  direction: {flex:1}, directionTitle: {fontSize:14,lineHeight:23,color:"#334155"},
-  signalValue: { flex: 1, marginLeft: 16, alignItems: "flex-end" },
+  panel: { ...ui.sheet, position: "absolute", bottom: 0, left: 0, right: 0, padding: 16, paddingTop: 10, paddingBottom: 72 },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  title: { ...type.title, flex: 1 },
+  note: { ...type.note, ...type.number, marginVertical: 4 },
+  warning: { ...type.note, backgroundColor: color.warningTint, color: color.warning,
+    borderRadius: radius.control, padding: 8, fontWeight: "700", marginVertical: 6 },
+  signals: { maxHeight: 260, marginVertical: 8 },
+  showAll: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12, borderRadius: radius.control },
+  showAllText: { ...type.label, color: color.accent },
+  row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border },
+  direction: { ...type.label, flexShrink: 1 },
+  signalValue: { flexShrink: 1 },
 });

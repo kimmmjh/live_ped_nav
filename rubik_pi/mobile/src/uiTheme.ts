@@ -1,8 +1,32 @@
+import { reloadAppAsync } from 'expo';
+import * as SecureStore from 'expo-secure-store';
 import { Appearance, StyleSheet } from 'react-native';
 
-// The palette is chosen once at start-up from the system setting; styles across the app are created from it.
-export const scheme: 'light' | 'dark' = Appearance.getColorScheme() === 'dark' ? 'dark' : 'light';
+export type ThemePreference = 'system' | 'light' | 'dark';
+const themeKey = 'ui-theme';
+
+function storedThemePreference(): ThemePreference {
+  try {
+    const value = SecureStore.getItem(themeKey);
+    return value === 'light' || value === 'dark' ? value : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+// The palette is chosen once at start-up from the saved choice (or the system setting); styles across the app are
+// created from it, so changing the choice saves it and reloads the app.
+export const themePreference = storedThemePreference();
+export const scheme: 'light' | 'dark' = themePreference === 'system'
+  ? Appearance.getColorScheme() === 'dark' ? 'dark' : 'light'
+  : themePreference;
 export const dark = scheme === 'dark';
+
+export async function setThemePreference(value: ThemePreference) {
+  if (value === themePreference) return;
+  await SecureStore.setItemAsync(themeKey, value);
+  await reloadAppAsync('화면 테마 변경');
+}
 
 // Monochrome map-app palette: neutral cool grays, with near-black (near-white in dark) for actions and selection
 // so the slope-coloured route line stays the only strong colour on screen.
@@ -75,6 +99,9 @@ const night: typeof light = {
 };
 
 export const color = dark ? night : light;
+
+// Naver map marker captions default to dark text on a white halo, which disappears on the night map.
+export const mapCaption = dark ? { color: night.text, haloColor: night.canvas } : { color: light.text, haloColor: '#ffffff' };
 
 export const radius = { control: 12, card: 16, sheet: 24, pill: 9999 };
 export const fontFamily = 'Pretendard';

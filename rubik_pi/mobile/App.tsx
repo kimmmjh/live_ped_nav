@@ -44,7 +44,7 @@ import { WalkingGuide } from "./src/WalkingGuide";
 import { ActionButton } from "./src/ActionButton";
 import { MaterialIcons } from "@expo/vector-icons";
 import { Icon } from "./src/Icon";
-import { color, dark, fontFamily, radius, type, ui } from "./src/uiTheme";
+import { color, dark, fontFamily, mapCaption, radius, type, ui } from "./src/uiTheme";
 import { meters, projectProgress, usableFix, type Coord, type Fix } from "./src/walkingGuidance";
 import { completedRoute } from "./src/navigation";
 import { slopeOverlays } from "./src/routeSlope";
@@ -481,20 +481,20 @@ function WalkMap() {
             width={20} height={28} zIndex={selected?.id === point.id ? 200 : 0}
             image={selected?.id === point.id ? require("./assets/signal-marker-selected.png") : require("./assets/signal-marker.png")}
             anchor={{ x: 0.5, y: 1 }}
-            caption={{ text: point.name, minZoom: 16, textSize: 11 }}
+            caption={{ ...mapCaption, text: point.name, minZoom: 16, textSize: 11 }}
             onTap={() => showIntersection(point)} />
         ))}
         {crossings.map(crossing => <NaverMapMarkerOverlay key={crossing.key}
           latitude={crossing.center[1]} longitude={crossing.center[0]} width={20} height={28} zIndex={200}
           isForceShowIcon={true} isHideCollidedMarkers={false} isHideCollidedSymbols={false}
           image={require("./assets/signal-marker-selected.png")} anchor={{ x: 0.5, y: 1 }}
-          caption={{ text: crossingLabel(crossing, crossingResponses[crossing.intersection?.id ?? ''], signalNow,
+          caption={{ ...mapCaption, text: crossingLabel(crossing, crossingResponses[crossing.intersection?.id ?? ''], signalNow,
             crossingCounts[crossing.intersection?.id ?? ''], testModeEnabled), minZoom: 16, textSize: 11 }}
           onTap={() => showCrossing(crossing)} />)}
         {selectedCrossing?.faces?.map(([longitude, latitude, bearing], index) => <NaverMapMarkerOverlay
           key={`${selectedCrossing.key}-face-${index}`} latitude={latitude} longitude={longitude}
           width={18} height={25} zIndex={201} image={{ symbol: 'blue' }}
-          caption={{ text: `보행등 ${index + 1} · ${bearing}°`, textSize: 11 }} />)}
+          caption={{ ...mapCaption, text: `보행등 ${index + 1} · ${bearing}°`, textSize: 11 }} />)}
         {routeCoords.length >= 2 && <NaverMapPolylineOverlay coords={routeCoords} width={6}
           color={slopeLines.length ? color.disabled : color.route} zIndex={100} />}
         {slopeLines.map((line, index) => <NaverMapPolylineOverlay key={index} coords={line.coords}
@@ -509,12 +509,12 @@ function WalkMap() {
         </React.Fragment>)}
         {guiding && testing && position?.key === guideKey && <NaverMapMarkerOverlay
           latitude={position.fix.latitude} longitude={position.fix.longitude} width={22} height={28}
-          tintColor={color.route} caption={{ text: testing ? "가상 위치" : "현재 위치", textSize: 12 }} />}
+          tintColor={color.route} caption={{ ...mapCaption, text: testing ? "가상 위치" : "현재 위치", textSize: 12 }} />}
         {gpsFix && <GpsMapIndicator fix={gpsFix} />}
         {origin && <NaverMapMarkerOverlay latitude={origin.latitude} longitude={origin.longitude}
-          image={{ symbol: "green" }} width={26} height={36} caption={{ text: "출발", textSize: 13 }} />}
+          image={{ symbol: "green" }} width={26} height={36} caption={{ ...mapCaption, text: "출발", textSize: 13 }} />}
         {destination && <NaverMapMarkerOverlay latitude={destination.latitude} longitude={destination.longitude}
-          image={{ symbol: "red" }} width={26} height={36} caption={{ text: "도착", textSize: 13 }} />}
+          image={{ symbol: "red" }} width={26} height={36} caption={{ ...mapCaption, text: "도착", textSize: 13 }} />}
       </NaverMapView>
       {pickTarget && <>
         <View pointerEvents="none" style={styles.pickCenter}>

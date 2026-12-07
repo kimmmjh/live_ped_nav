@@ -1,6 +1,6 @@
 import type { Snapshot } from './signalTiming';
 export type Coord = [number, number];
-export type Fix = { latitude: number; longitude: number; accuracy: number | null; speed: number | null; timestamp: number };
+export type Fix = { latitude: number; longitude: number; accuracy: number | null; speed: number | null; heading?: number | null; timestamp: number };
 const sx = 111320 * Math.cos(37.57 * Math.PI / 180), sy = 111320;
 export const meters = (a: Coord, b: Coord) => Math.hypot((a[0] - b[0]) * sx, (a[1] - b[1]) * sy);
 export function projectProgress(point: Coord, line: Coord[]) {

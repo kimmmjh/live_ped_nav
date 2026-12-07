@@ -8,6 +8,7 @@ import { FieldTestRecords } from './FieldTestRecords';
 import { fieldCaptureSupported, type BoardConnection } from './fieldCapture';
 import { demoBusy, setDemoEnabled, useDemoCapture } from './demoCapture';
 import { Icon, IconButton } from './Icon';
+import { ThemeSetting } from './ThemeSetting';
 import { color, radius, type, ui } from './uiTheme';
 import type { PreferenceLevel, RoutePreferences } from './routePreferences';
 import type { CaptureMonitor } from './useCaptureMonitor';
@@ -99,6 +100,8 @@ export function MapSettings({
               <Icon name="chevron-right" size={24} color={color.disabled} />
             </Pressable>
           </>}
+          <Text accessibilityRole="header" style={styles.section}>화면</Text>
+          <View style={[styles.group, styles.preferences]}><ThemeSetting /></View>
           <Text accessibilityRole="header" style={styles.section}>추천 경로 선호도</Text>
           <View style={[styles.group, styles.preferences]}>
             {preferenceLabels.map(([key, label]) => <View key={key} style={styles.preference}>

@@ -1,7 +1,21 @@
 import type { RoutePreferences, PreferenceLevel } from './routePreferences';
-import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions } from 'react-native';
 import { ApiCallCounter } from './ApiCallCounter';
+import { IconButton } from './Icon';
+import { ThemeSetting } from './ThemeSetting';
+import { color, radius, type, ui } from './uiTheme';
+
+const preferenceLabels = [
+  ['slope', '오르막 피하기'],
+  ['crossings', '횡단보도 줄이기'],
+  ['turns', '회전 줄이기'],
+] as const satisfies readonly (readonly [keyof RoutePreferences, string])[];
+const preferenceLevels = [
+  ['low', '적게'],
+  ['normal', '보통'],
+  ['high', '많이'],
+] as const satisfies readonly (readonly [PreferenceLevel, string])[];
 
 export function MapSettings({ preferences, onChangePreferences, preferencesError, showMapDetails, onChangeMapDetails, testModeEnabled, onChangeTestMode, onClose }: {
   preferences: RoutePreferences;
@@ -13,67 +27,97 @@ export function MapSettings({ preferences, onChangePreferences, preferencesError
   onChangeMapDetails: (value: boolean) => void;
   onClose: () => void;
 }) {
-  return <Modal transparent animationType="slide" onRequestClose={onClose}>
+  // The dimmed backdrop appears and disappears at once; only the sheet slides.
+  const { height } = useWindowDimensions();
+  const [offset] = useState(() => new Animated.Value(height));
+  const [closing, setClosing] = useState(false);
+  useEffect(() => {
+    Animated.timing(offset, { toValue: 0, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [offset]);
+  const dismiss = () => {
+    if (closing) return;
+    setClosing(true);
+    Animated.timing(offset, { toValue: height, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: true })
+      .start(() => onClose());
+  };
+  const switchColors = { trackColor: { false: color.switchOff, true: color.accent }, thumbColor: color.onAccent };
+  return <Modal transparent animationType="none" onRequestClose={dismiss}>
     <View style={styles.backdrop}>
-      <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="설정 닫기" onPress={onClose} />
-      <View style={styles.sheet} accessibilityViewIsModal>
+      <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="설정 닫기" onPress={dismiss} />
+      <Animated.View style={[styles.sheet, { transform: [{ translateY: offset }] }]} accessibilityViewIsModal>
+        <View style={ui.handle} />
         <View style={styles.header}>
           <Text accessibilityRole="header" style={styles.title}>설정</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="설정 닫기" onPress={onClose} style={styles.close}>
-            <Text style={styles.closeText}>닫기</Text>
-          </Pressable>
+          <IconButton name="close" label="설정 닫기" onPress={dismiss} />
         </View>
-        <ScrollView>
-          <View style={styles.row}>
-            <View style={styles.description}>
-              <Text style={styles.label}>신호등·보행로 보기</Text>
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+          <Text accessibilityRole="header" style={[styles.section, styles.firstSection]}>지도</Text>
+          <View style={styles.group}>
+            <View style={styles.row}>
+              <View style={styles.description}>
+                <Text style={styles.label}>신호등·보행로 보기</Text>
+              </View>
+              <Switch accessibilityLabel="일반 신호등과 보행로 표시" value={showMapDetails} onValueChange={onChangeMapDetails} {...switchColors} />
             </View>
-            <Switch accessibilityLabel="일반 신호등과 보행로 표시" value={showMapDetails} onValueChange={onChangeMapDetails}
-              trackColor={{ false: '#cbd5e1', true: '#7c3aed' }} />
           </View>
-          <View style={styles.row}>
-            <View style={styles.description}>
-              <Text style={styles.label}>테스트 모드</Text>
-            </View>
-            <Switch accessibilityLabel="테스트 모드" value={testModeEnabled} onValueChange={onChangeTestMode}
-              trackColor={{ false: '#cbd5e1', true: '#7c3aed' }} />
-          </View>
-          <View style={styles.counter}>
-            <Text style={styles.label}>추천 경로 선호도</Text>
-            {([['slope', '오르막 피하기'], ['crossings', '횡단보도 줄이기'], ['turns', '회전 줄이기']] as const).map(([key, label]) => <View key={key} style={{marginTop:16}}>
-              <Text style={styles.label}>{label}</Text>
-              <View style={{flexDirection:'row',gap:8,marginTop:8}}>
-                {([['low','적게'],['normal','보통'],['high','많이']] as [PreferenceLevel,string][]).map(([level,text]) => <Pressable key={level}
-                  accessibilityRole="radio" accessibilityLabel={`${label} ${text}`} accessibilityState={{checked:preferences[key]===level}}
-                  onPress={()=>onChangePreferences({...preferences,[key]:level})}
-                  style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:preferences[key]===level?'#7c3aed':'#f1f5f9'}}>
-                  <Text style={{color:preferences[key]===level?'white':'#475569',fontWeight:'600'}}>{text}</Text>
-                </Pressable>)}
+          <Text accessibilityRole="header" style={styles.section}>화면</Text>
+          <View style={[styles.group, styles.preferences]}><ThemeSetting /></View>
+          <Text accessibilityRole="header" style={styles.section}>추천 경로 선호도</Text>
+          <View style={[styles.group, styles.preferences]}>
+            {preferenceLabels.map(([key, label]) => <View key={key} style={styles.preference}>
+              <Text style={type.label}>{label}</Text>
+              <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.segments}>
+                {preferenceLevels.map(([level, title]) => {
+                  const checked = preferences[key] === level;
+                  return <Pressable key={level} accessibilityRole="radio" accessibilityLabel={`${label} ${title}`}
+                    accessibilityState={{ checked }} onPress={() => onChangePreferences({ ...preferences, [key]: level })}
+                    style={({ pressed }) => [styles.segment, checked && styles.segmentSelected, pressed && !checked && ui.pressed]}>
+                    <Text style={[type.label, checked && styles.segmentSelectedText]}>{title}</Text>
+                  </Pressable>;
+                })}
               </View>
             </View>)}
-            {preferencesError && <Text style={styles.note}>{preferencesError}</Text>}
+            {preferencesError && <Text accessibilityRole="alert" style={type.note}>{preferencesError}</Text>}
           </View>
-          <View style={[styles.counter,{marginTop:20}]}><ApiCallCounter /></View>
-          <View style={styles.counter}>
-            <Text style={styles.label}>경사 데이터</Text>
-            <Text style={styles.note}>지형 고도 기반 추정치 · Mapzen Terrain Tiles</Text>
-            <Text style={styles.note}>Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.</Text>
+          <Text accessibilityRole="header" style={styles.section}>디버그</Text>
+          <View style={styles.group}>
+            <View style={styles.row}>
+              <View style={styles.description}>
+                <Text style={styles.label}>테스트 모드</Text>
+              </View>
+              <Switch accessibilityLabel="테스트 모드" value={testModeEnabled} onValueChange={onChangeTestMode} {...switchColors} />
+            </View>
           </View>
+          <Text accessibilityRole="header" style={styles.section}>API 사용량</Text>
+          <View style={[styles.group, styles.counter]}><ApiCallCounter /></View>
+          <Text style={styles.footnote}>경사 데이터는 지형 고도 기반 추정치입니다. Mapzen Terrain Tiles · Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.</Text>
         </ScrollView>
-      </View>
+      </Animated.View>
     </View>
   </Modal>;
 }
+// Flat full-width rows on the sheet surface; sections are split by thick canvas bands.
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.35)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: 'white', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 40, maxHeight: '80%' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  title: { fontSize: 22, fontWeight: '700', color: '#0f172a' },
-  close: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
-  closeText: { color: '#6d28d9', fontWeight: '600', fontSize: 14 },
-  row: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 16 },
+  backdrop: { flex: 1, backgroundColor: color.scrim, justifyContent: 'flex-end' },
+  sheet: { ...ui.sheet, padding: 16, paddingTop: 10, paddingBottom: 40, maxHeight: '85%' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 8, minHeight: 44 },
+  title: { ...type.title, flex: 1 },
+  scroll: { marginHorizontal: -16 },
+  content: { gap: 8, paddingBottom: 8, paddingHorizontal: 16 },
+  group: { marginHorizontal: -16 },
+  row: { minHeight: 56, flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 12, paddingHorizontal: 16 },
   description: { flex: 1 },
-  label: { fontSize: 16, fontWeight: '600', color: '#0f172a' },
-  note: { fontSize: 12, color: '#64748b', marginTop: 6, lineHeight: 18 },
-  counter: { borderTopWidth: 1, borderColor: '#e2e8f0', paddingTop: 18, marginTop: 4 },
+  label: type.label,
+  section: { ...type.section, marginHorizontal: -16, paddingHorizontal: 16, paddingTop: 16, marginTop: 8,
+    borderTopWidth: 8, borderTopColor: color.canvas },
+  firstSection: { borderTopWidth: 0, marginTop: 0, paddingTop: 0 },
+  footnote: { ...type.note, marginTop: 4, marginHorizontal: 4 },
+  counter: { padding: 16 },
+  preferences: { padding: 16, gap: 16 },
+  preference: { gap: 8 },
+  segments: { flexDirection: 'row', gap: 4, backgroundColor: color.canvas, borderRadius: radius.control, padding: 4 },
+  segment: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control - 4 },
+  segmentSelected: { backgroundColor: color.raised, shadowColor: '#0b1a33', shadowOpacity: 0.12, shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 }, elevation: 2 },
+  segmentSelectedText: { color: color.accent, fontWeight: '700' },
 });
