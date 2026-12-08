@@ -137,7 +137,6 @@ function WalkMap() {
   const [destination, setDestination] = useState<Place | null>(null);
   const { history, remember, clearHistory } = useRouteHistory();
   const [submittedEndpoints, setSubmittedEndpoints] = useState<{ origin: Place; destination: Place } | null>(null);
-  const [mapSize,setMapSize] = useState({width:0,height:0});
   const [region, setRegion] = useState(initialRegion);
   const [selected, setSelected] = useState<Intersection | null>(null);
   const [mapSignalLayer,setMapSignalLayer]=useState<{id:string;lines:MapCrossingSignal[]}|null>(null);
@@ -312,7 +311,6 @@ function WalkMap() {
       <NaverMapView
         ref={map}
         style={styles.map}
-        onLayout={({nativeEvent:{layout:{width,height}}})=>setMapSize({width,height})}
         initialCamera={{ latitude: initialRegion.latitude, longitude: initialRegion.longitude, zoom: 12 }}
         onCameraIdle={({ latitude, longitude, region: visibleRegion }) => {
           cameraCenter.current = { latitude, longitude };
@@ -333,7 +331,7 @@ function WalkMap() {
         logoAlign="TopRight"
         logoMargin={{ top: guiding ? 160 : 116, right: 14 }}
       >
-        <BlockedRoadMarkers region={region} size={mapSize} testClosures={closures}
+        <BlockedRoadMarkers testClosures={closures}
           onRemoveTests={ids=>setClosures(current=>current.filter(c=>!ids.includes(c.id)))} />
         {testModeEnabled&&<TestCrosswalkPoints region={region}/> }
         {showWalkways && !selected && walkLines.map(line => <NaverMapPolylineOverlay key={`walk-${line.id}`}
