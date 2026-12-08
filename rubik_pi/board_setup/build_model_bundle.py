@@ -1,11 +1,15 @@
 """Pack a walkway model folder into the bundle the admin app sends to the board.
 
-Run on the PC from live_ped_nav, e.g. for the Mix35 package:
+Run on the PC from live_ped_nav, e.g. for the NPU4 package:
   python rubik_pi/board_setup/build_model_bundle.py \
-      --model ../Rubik_Pi_3/Rubik_Pi_3_Mix35_Final/model --bundle-id walkway_mix35_20261205
+      --model ../Rubik_Pi_3/Rubik_Pi_3_NPU4_채택본/model --bundle-id walkway_npu4_20261208 \
+      --model-version pedestrian_npu4_20261208
 
 The folder must hold cascade.json and the ONNX files it lists (their SHA-256 is checked against
-cascade.json). The script writes the parts to rubik_pi/mobile/assets/field-models/, regenerates
+cascade.json), plus the HTP context binary named by a component's "bin" (checked against "bin_sha256").
+--model-version writes "model_version" into the shipped cascade.json; the board records it with each
+decision. Without it the board falls back to the package id in "scope", which the NPU4 package shares
+with Mix35. The script writes the parts to rubik_pi/mobile/assets/field-models/, regenerates
 rubik_pi/mobile/src/phoneModelBundle.ts and prints the constants to pin in
 rubik_pi/board_local_code/src/field_capture/phone_models.py. The board accepts at most two parts of 64 MiB.
 """
@@ -36,6 +40,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", type=Path, required=True, help="folder with cascade.json and its ONNX files")
     parser.add_argument("--bundle-id", required=True, help="lowercase id ending in the model date, e.g. walkway_mix35_20261205")
+    parser.add_argument("--model-version", help="model_version to record with each decision, at most 128 characters")
     parser.add_argument("--app", type=Path, default=APP, help="rubik_pi/mobile")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9_]{1,64}", args.bundle_id):
@@ -43,12 +48,22 @@ def main():
 
     config_bytes = (args.model / "cascade.json").read_bytes()
     config = json.loads(config_bytes)
+    if args.model_version:
+        if not 0 < len(args.model_version) <= 128:
+            raise SystemExit("model version: 1 to 128 characters")
+        config["model_version"] = args.model_version
+        config_bytes = (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode()
     files = {"cascade.json": config_bytes}
     for component in config["models"]:
         data = (args.model / component["file"]).read_bytes()
         if sha256(data).hexdigest() != component["sha256"]:
             raise SystemExit(f"{component['file']} does not match the SHA-256 in cascade.json")
         files[component["file"]] = data
+        if "bin" in component:  # precompiled HTP context: the .onnx only points at this binary
+            data = (args.model / component["bin"]).read_bytes()
+            if sha256(data).hexdigest() != component.get("bin_sha256"):
+                raise SystemExit(f"{component['bin']} does not match bin_sha256 in cascade.json")
+            files[component["bin"]] = data
     files["SHA256SUMS"] = "".join(f"{sha256(data).hexdigest()}  {name}\n" for name, data in sorted(files.items())).encode()
 
     raw = io.BytesIO()

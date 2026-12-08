@@ -430,10 +430,13 @@ class OnnxStage:
 
 
 def qnn_provider(config):
-    return [("QNNExecutionProvider", {
+    options = {
         "backend_path": config.get("qnn_library", "/usr/lib/libQnnHtp.so"),
         "offload_graph_io_quantization": "0",
-    })]
+    }
+    if config.get("htp_performance_mode"):  # the NPU4 package was measured with sustained_high_performance
+        options["htp_performance_mode"] = config["htp_performance_mode"]
+    return [("QNNExecutionProvider", options)]
 
 
 class WalkwayModel:
@@ -474,11 +477,13 @@ class WalkwayModel:
 
 
 class CascadeModel:
-    """Score-blending cascade from a `cascade.json` package (Rubik_Pi_3_Mix35_Final/model).
+    """Score-blending cascade from a `cascade.json` package (Rubik_Pi_3_NPU4_채택본/model, earlier Mix35).
 
     Same arithmetic as the package's inference.py: the RGB frame is letterboxed to 672x384 with Pillow
     (no upscaling, pad 114), each encoder gets a bilinear resize of it with ImageNet normalization, and the
-    encoders run in parallel. The gate blends channel 0 of the listed encoders and holds at or above its
+    encoders run in parallel when parallel_workers > 1. QNN encoders are precompiled HTP context models whose
+    .bin sits next to the .onnx; they run with sustained_high_performance unless the component says otherwise,
+    the setting the NPU4 package was validated with. The gate blends channel 0 of the listed encoders and holds at or above its
     threshold; otherwise the passage blends channel 1 (already computed) and calls blocked at or above its
     threshold. Scores reported in [0, 1] are the logistic of the distance from each threshold, i.e. how far
     the decision sits on the chosen side; the raw blends are kept as gate_margin and passage_margin.
@@ -520,7 +525,10 @@ class CascadeModel:
             providers = [provider]
             if provider == "QNNExecutionProvider":
                 options.add_session_config_entry("session.disable_cpu_ep_fallback", "1")
-                providers = qnn_provider({"qnn_library": component.get("qnn_library", "/usr/lib/libQnnHtp.so")})
+                providers = qnn_provider({
+                    "qnn_library": component.get("qnn_library", "/usr/lib/libQnnHtp.so"),
+                    "htp_performance_mode": component.get("htp_performance_mode", "sustained_high_performance"),
+                })
             session = ort.InferenceSession(str(model), sess_options=options, providers=providers)
             if session.get_providers()[0] != provider:
                 raise RuntimeError(f"{provider} did not initialize for {model.name}")
@@ -628,7 +636,7 @@ class CascadeModel:
 
 
 def load_model(path):
-    """Open a model configuration: a Mix35-style cascade.json or a two-stage field configuration."""
+    """Open a model configuration: a cascade.json package (NPU4, Mix35) or a two-stage field configuration."""
     path = Path(path)
     config = json.loads(path.read_text(encoding="utf-8"))
     return CascadeModel(path) if "models" in config and "gate" in config else WalkwayModel(path)

@@ -21,6 +21,8 @@
 | `server_key/admin-app.env.local.before-gcp` | `EXPO_PUBLIC_SIGNAL_API_URL`, `EXPO_PUBLIC_SIGNAL_ENROLLMENT_CODE` | GCP 이전 전 관리자 앱 설정 백업(현재 빌드에는 쓰지 않음) |
 | `server_key/general-app.env.local.before-gcp` | `EXPO_PUBLIC_SIGNAL_API_URL`, `EXPO_PUBLIC_SIGNAL_READ_KEY`, `EXPO_PUBLIC_SIGNAL_ENROLLMENT_CODE` | GCP 이전 전 일반 앱 설정 백업(현재 빌드에는 쓰지 않음) |
 
+`DATA_GO_KR_SERVICE_KEY`는 현재 코드에서 읽지 않는다(2026-12-08 확인). 운영 VM의 `RUBIK_*` 토큰은 VM에만 있다. 항목 이름이나 형식이 바뀌면 이 표를 고치고 팀원에게 따로 알린다. 2026-12-05 이후 바뀐 항목은 없다.
+
 새 PC에서 SSH 키를 쓰려면 파일 권한을 본인 계정만 읽을 수 있게 다시 맞춘다. 보드 주소로 접속하려면 Tailscale에도 로그인해야 한다.
 
 ## B. 앱 서명 키

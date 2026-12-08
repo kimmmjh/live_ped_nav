@@ -473,7 +473,9 @@ class FieldCaptureTest(unittest.TestCase):
             model.close()
             expected.close()
 
-        with TemporaryDirectory() as temp:
+        # The shipped bundle is the NPU4 package, which needs the board's HTP; check the same steps on Mix35 (CPU).
+        mix35_files = {"SHA256SUMS", "cascade.json"} | {component["file"] for component in expected.config["models"]}
+        with TemporaryDirectory() as temp, patch.object(phone_models, "FILES", mix35_files):
             tree = Path(temp)
             sums = []
             for name in phone_models.FILES - {"SHA256SUMS"}:
