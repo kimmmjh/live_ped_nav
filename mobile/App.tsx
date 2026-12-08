@@ -74,7 +74,7 @@ export default function App() {
   if (!fontsLoaded && !fontError) return null;
   return (
     <SQLiteProvider
-      databaseName="walk_network_seoul_facilities_v7.db"
+      databaseName="walk_network_seoul_facilities_v8.db"
       assetSource={{ assetId: require("./assets/walk_network_seoul_v2.db") }}
     >
       <WalkMap />
