@@ -11,7 +11,7 @@ set -euo pipefail
 HOST=${DEPLOY_HOST:-sw518221@35.216.101.6}
 KEY=${DEPLOY_KEY:-server_key/vm-claude-2026-12-01.key}
 KNOWN=${DEPLOY_KNOWN_HOSTS:-server_key/gcp-known-hosts}
-FACILITIES=${DEPLOY_FACILITIES:-../tmp}   # OA-21210.json and OA-21213.json, needed for --setup only
+FACILITIES=${DEPLOY_FACILITIES:-rubik_pi/server/facilities}   # OA-21210.json and OA-21213.json, needed for --setup only
 WITH_DB=0; SETUP=0
 for arg in "$@"; do
   case $arg in

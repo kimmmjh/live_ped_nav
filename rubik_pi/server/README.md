@@ -163,7 +163,7 @@ cd rubik_pi\mobile\android
 저장소 루트에서 합성 세션·기존 API·게이트웨이 회귀 검증은 `python -B -m unittest server.test_walkability`로 실행한다. 테스트는 임의 루프백 포트와 임시 DB를 사용한다. 테스트용 키와 별도 DB를 준비한 상태에서 지속 실행이 필요하면 두 터미널에서 아래 명령을 사용할 수 있다.
 
 ```powershell
-python -B -m server.signals --mock --port 18080 --walkability-db walkability-test.sqlite3 --walkability-footbridges ../tmp/OA-21210.json --walkability-underpasses ../tmp/OA-21213.json
+python -B -m server.signals --mock --port 18080 --walkability-db walkability-test.sqlite3 --walkability-footbridges rubik_pi/server/facilities/OA-21210.json --walkability-underpasses rubik_pi/server/facilities/OA-21213.json
 python -B rubik_pi/server/access_gateway.py --db walkability-access-test.sqlite3 serve --port 18081 --upstream-port 18080
 ```
 
