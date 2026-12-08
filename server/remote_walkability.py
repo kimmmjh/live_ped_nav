@@ -1,7 +1,7 @@
 """Read confirmed walking-link states from a separate Rubik Pi server."""
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import requests
 
@@ -14,7 +14,11 @@ class RemoteWalkability:
             (parsed.scheme == 'http' and (not token or parsed.hostname in ('localhost', '127.0.0.1', '::1')))
         ):
             raise ValueError('Use HTTP(S) for public snapshots and HTTPS or loopback for authenticated snapshots')
-        self.url = url
+        # Ask for this server's walking network. After an additive network update the upstream
+        # answers an unversioned request for the oldest network, whose fingerprint would not match.
+        query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+        query.setdefault('network_sha256', network_hash)
+        self.url = urlunsplit(parsed._replace(query=urlencode(query)))
         self.token = token
         self.network_hash = network_hash
         self.states = None

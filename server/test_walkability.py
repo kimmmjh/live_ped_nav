@@ -445,6 +445,9 @@ class WalkabilityTests(unittest.TestCase):
         with serving(ThreadingHTTPServer(('127.0.0.1', 0), handler)) as backend:
             path = '/v1/walkability/snapshot'
             self.assertEqual(request(backend, path), (200, prior))
+            # A navigation server on the new network reads that network from the upstream on its own.
+            remote = RemoteWalkability(f'http://127.0.0.1:{backend}{path}', None, current)
+            self.assertEqual(sorted(remote.snapshot()), [123, 126])
             code, full = request(backend, f'{path}?network_sha256={current}')
             self.assertEqual(code, 200)
             self.assertEqual(full['network_sha256'], current)

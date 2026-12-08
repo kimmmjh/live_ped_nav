@@ -13,3 +13,5 @@ expo-env.d.ts
 
 # Local env files
 .env*.local
+# Shared on purpose: the admin app's server address, embedded at build time.
+!/.env.local

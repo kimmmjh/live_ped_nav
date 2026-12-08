@@ -67,7 +67,7 @@ npx expo lint
 
 보드 관측을 별도 서버에서 수집할 때는 내비게이션 서버의 루트 `.env`에 다음 값을 설정하고 서버를 재시작한다.
 
-- 팀 운영 서버의 공개 확정 차단 목록은 `RUBIK_WALKABILITY_SNAPSHOT_URL=http://35.216.101.6/v1/walkability/snapshot`이다. 루트 `.env`에 이 한 줄을 설정하면 내비게이션 서버가 토큰 없이 읽고, 앱은 기존 내비게이션 서버 주소로 조회한다. 응답 목록에서 사라진 링크는 차단 해제로 반영한다.
+- 팀 운영 서버의 공개 확정 차단 목록은 `RUBIK_WALKABILITY_SNAPSHOT_URL=http://35.216.101.6/v1/walkability/snapshot`이다. 루트 `.env`에 이 한 줄을 설정하면 내비게이션 서버가 토큰 없이 읽고, 앱은 기존 내비게이션 서버 주소로 조회한다. 응답 목록에서 사라진 링크는 차단 해제로 반영한다. 서버는 자기 보행망 DB의 지문을 `network_sha256`으로 붙여 요청한다. 운영 서버의 보행망에 링크가 추가된 뒤에도(예: 2026-12-08 v8) 같은 DB를 쓰면 그대로 읽힌다.
 - 별도 인증이 필요한 HTTPS 서버에 연결할 경우 `RUBIK_WALKABILITY_UPSTREAM_TOKEN`에는 해당 주소에서 GET 요청을 허용하는 조회용 Bearer 토큰을 둔다.
 - 인증 게이트웨이를 사용하는 경우 `RUBIK_WALKABILITY_READ_PROXY_TOKEN`은 내비게이션 서버와 그 앞의 앱 인증 게이트웨이에서 같은 값으로 설정한다. 앱은 기존 게이트웨이 주소와 기기 인증을 사용한다.
 

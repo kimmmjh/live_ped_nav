@@ -1,0 +1,2 @@
+# SSH keys and host keys must keep their bytes (a CRLF checkout breaks OpenSSH keys).
+server_key/** -text

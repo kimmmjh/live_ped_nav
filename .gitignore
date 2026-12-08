@@ -1,4 +1,6 @@
 .env
+# Shared on purpose (private repo, 2026-12-08): server API keys for running server/ on a PC.
+!/.env
 
 # Python bytecode
 __pycache__/
@@ -43,6 +45,8 @@ yarn-error.*
 
 # local env files
 .env*.local
+# Shared on purpose: the general app's server address, embedded at build time.
+!/mobile/.env.local
 
 # typescript
 *.tsbuildinfo
@@ -79,7 +83,10 @@ PRESENTATION_HANDOFF.md
 /AI_HANDOFF.md
 
 server_backup/
-server_key/
+# server_key/ is shared on purpose (VM and board SSH keys, host keys, board control token).
+# Only the pre-GCP app settings backups stay local.
+server_key/*.before-gcp
+!server_key/*.key
 
 *.pdf
 presentation/
