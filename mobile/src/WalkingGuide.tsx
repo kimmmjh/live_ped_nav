@@ -2,10 +2,7 @@ import { EstimatedTime } from './EstimatedTime';
 import { usePaceNotice } from './PaceNotice';
 import type { RoutePreferences } from './routePreferences';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, StyleSheet, Text, View, ScrollView } from 'react-native';
-import { ActionButton } from './ActionButton';
-import { IconButton } from './Icon';
-import { color, radius, type, ui } from './uiTheme';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View, ScrollView } from 'react-native';
 import type { useForegroundWalk } from './useForegroundWalk';
 import { recentWalkSpeed, usableFix, meters, type Fix, type Coord } from './walkingGuidance';
 import { type RouteCrossing } from './routeCrossings';
@@ -24,8 +21,8 @@ import { useSimulatedWalk } from './useSimulatedWalk';
 import { type SignalCycle } from './signalCycles';
 import { useNavigationReroute } from './useNavigationReroute';
 
-export function WalkingGuide({ gps, onSettings, preferences, testBlocked, route, destination, strategy, crossings, responses, counts, following, hidden, onStop, onPosition, onRoute, onFollow, onOverview, choices, collectionCrossings, choiceError, signalCycles, cycleRecords, testModeEnabled, testing, onTesting, picking, onPicking, placed }: {
-  gps: ReturnType<typeof useForegroundWalk>; onSettings?: () => void;
+export function WalkingGuide({ gps, preferences, testBlocked, route, destination, strategy, crossings, responses, counts, following, hidden, onStop, onPosition, onRoute, onFollow, onOverview, choices, collectionCrossings, choiceError, signalCycles, cycleRecords, testModeEnabled, testing, onTesting, picking, onPicking, placed }: {
+  gps: ReturnType<typeof useForegroundWalk>;
   preferences:RoutePreferences; testBlocked:string; choices:CrossingChoice[]; collectionCrossings:RouteCrossing[]; choiceError?:string;
   cycleRecords:CycleRecord[]; signalCycles:Record<string,SignalCycle>; testModeEnabled:boolean; testing:boolean; onTesting:(value:boolean)=>void; picking:boolean; onPicking:(value:boolean)=>void; placed:{point:Coord;id:number}|null;
   route: WalkingRoute; destination: Place; strategy?: string; crossings: RouteCrossing[];
@@ -97,80 +94,67 @@ export function WalkingGuide({ gps, onSettings, preferences, testBlocked, route,
   if(hidden) return null;
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     <View style={styles.banner} accessibilityLiveRegion="polite">
-      <View style={styles.iconBox}>{rerouting||(!valid&&!error)?<ActivityIndicator color={color.onAccent}/>:<Text style={styles.icon}>{icon}</Text>}</View>
-      <View style={styles.bannerText}><Text style={type.title}>{instruction}</Text><Text style={type.note}>{subtitle}</Text>
-        {error&&<ActionButton variant="ghost" label="위치 권한 설정 열기" onPress={()=>void Linking.openSettings()} />}
+      <View style={styles.iconBox}>{rerouting||(!valid&&!error)?<ActivityIndicator color="white"/>:<Text style={styles.icon}>{icon}</Text>}</View>
+      <View style={styles.bannerText}><Text style={styles.instruction}>{instruction}</Text><Text style={styles.subtitle}>{subtitle}</Text>
+        {error&&<Pressable accessibilityRole="button" onPress={()=>void Linking.openSettings()}><Text style={styles.link}>위치 권한 설정 열기</Text></Pressable>}
       </View>
     </View>
-    <View style={styles.bottom} pointerEvents="box-none">
+    <View style={styles.bottom}>
       <View style={styles.controls}>
-        <IconButton name="zoom-out-map" label="전체 경로 보기" style={styles.mapButton} onPress={onOverview} />
-        <IconButton name="navigation" label={testing?'가상 위치 따라가기':'현재 위치 따라가기'}
-          color={following?color.onAccent:color.accent} style={following?styles.followingButton:styles.mapButton} onPress={onFollow} />
-        {onSettings?<IconButton name="settings" label="설정 열기" style={styles.mapButton} onPress={onSettings} />:<View />}
+        <Pressable accessibilityRole="button" onPress={onOverview} style={styles.mapButton}><Text style={styles.buttonText}>전체 경로</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="현재 위치 따라가기" onPress={onFollow} style={[styles.mapButton,following&&styles.following]}>
+          <Text style={[styles.buttonText,following&&{color:'white'}]}>◎ 내 위치</Text>
+        </Pressable>
       </View>
-      <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
-        <View style={[ui.handle,styles.handle]} />
-        {testModeEnabled&&<View style={styles.testRow}>
-          <Text style={styles.testLabel}>{testing?'GPS 테스트 모드':''}</Text>
-          <ActionButton variant="ghost" label={testing?'실제 GPS로 전환':'GPS 테스트'} onPress={()=>onTesting(!testing)} />
+      <View style={styles.sheet}>
+        {testModeEnabled&&<View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}>
+          <Text style={[styles.small,testing&&{color:'#b45309',fontWeight:'700'}]}>{testing?'GPS 테스트 모드':''}</Text>
+          <Pressable accessibilityRole="button" onPress={()=>onTesting(!testing)} style={{padding:8}}><Text style={styles.buttonText}>{testing?'실제 GPS로 전환':'GPS 테스트'}</Text></Pressable>
         </View>}
         {testModeEnabled&&<SignalCycleDebug records={cycleRecords} crossings={collectionCrossings} responses={responses} counts={counts} cycles={signalCycles} now={now}/>}
-        {testModeEnabled&&choiceError&&<Text style={type.note}>횡단 순서 비교: {choiceError}</Text>}
-        {testModeEnabled&&testing&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.testControls}>
-          <ActionButton variant="secondary" label={simulation.playing?'일시정지':'재생'} onPress={()=>{onPicking(false);simulation.setPlaying(!simulation.playing);}} />
-          <ActionButton variant="secondary" label={`${(simulation.kmh/3.6).toFixed(1)} m/s`} accessibilityLabel="가상 보행 속도 변경"
-            onPress={()=>simulation.setKmh(simulation.kmh===2?4:simulation.kmh===4?6:simulation.kmh===6?10:2)} />
-          <ActionButton variant="secondary" label="처음" onPress={()=>simulation.jump(0)} />
-          <ActionButton variant="secondary" label="−50m" onPress={()=>simulation.jump(simulation.along-50)} />
-          <ActionButton variant="secondary" label="+50m" onPress={()=>simulation.jump(simulation.along+50)} />
-          <ActionButton variant="secondary" label="다음 신호등 60m 앞" onPress={()=>{const target=crossings.find(c=>c.along>simulation.along+21);if(target) simulation.jump(Math.max(0,target.along-60));}} />
-          <ActionButton variant="secondary" label={picking?'위치 지정 취소':'지도에서 위치 지정'} onPress={()=>{simulation.setPlaying(false);onPicking(!picking);}} />
+        {testModeEnabled&&choiceError&&<Text style={styles.small}>횡단 순서 비교: {choiceError}</Text>}
+        {testModeEnabled&&testing&&<ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom:8}} contentContainerStyle={{gap:8}}>
+          <Pressable style={styles.testButton} onPress={()=>{onPicking(false);simulation.setPlaying(!simulation.playing);}}><Text>{simulation.playing?'일시정지':'재생'}</Text></Pressable>
+          <Pressable style={styles.testButton} onPress={()=>simulation.setKmh(simulation.kmh===2?4:simulation.kmh===4?6:simulation.kmh===6?10:2)}><Text>{(simulation.kmh/3.6).toFixed(1)} m/s</Text></Pressable>
+          <Pressable style={styles.testButton} onPress={()=>simulation.jump(0)}><Text>처음</Text></Pressable>
+          <Pressable style={styles.testButton} onPress={()=>simulation.jump(simulation.along-50)}><Text>−50m</Text></Pressable>
+          <Pressable style={styles.testButton} onPress={()=>simulation.jump(simulation.along+50)}><Text>+50m</Text></Pressable>
+          <Pressable style={styles.testButton} onPress={()=>{const target=crossings.find(c=>c.along>simulation.along+21);if(target) simulation.jump(Math.max(0,target.along-60));}}><Text>다음 신호등 60m 앞</Text></Pressable>
+          <Pressable style={styles.testButton} onPress={()=>{simulation.setPlaying(false);onPicking(!picking);}}><Text>{picking?'위치 지정 취소':'지도에서 위치 지정'}</Text></Pressable>
         </ScrollView>}
-        <Text numberOfLines={1} style={type.label}>도착 · {destination.name}</Text>
+        <Text numberOfLines={1} style={styles.destination}>도착 · {destination.name}</Text>
         <View style={styles.stats}>
-          <View style={styles.stat}><Text style={styles.value}>{arrived?'도착':eta?<EstimatedTime key={simulation.revision} seconds={eta.seconds} now={now}/>: '—'}</Text><Text style={type.note}>예상 소요</Text></View>
-          <View style={styles.stat}><Text style={styles.value}>{arrived?'0m':onPath&&remaining!==null?formatDistance(remaining):'—'}</Text><Text style={type.note}>남은 거리</Text></View>
-          <View style={styles.stat}><Text style={styles.value}>{instantSpeed===null?'—':<>{instantSpeed.toFixed(1)}<Text style={styles.unit}> m/s</Text></>}</Text><Text style={type.note}>속도</Text></View>
+          <View><Text style={styles.value}>{arrived?'도착':eta?<EstimatedTime key={simulation.revision} seconds={eta.seconds} now={now}/>: '—'}</Text><Text style={styles.small}>예상 소요</Text></View>
+          <View><Text style={styles.value}>{arrived?'0m':onPath&&remaining!==null?formatDistance(remaining):'—'}</Text><Text style={styles.small}>남은 거리</Text></View>
+          <View><Text style={styles.value}>{instantSpeed===null?'—':instantSpeed.toFixed(1)}</Text><Text style={styles.small}>속도 · m/s</Text></View>
         </View>
         {onPath&&progress.total>0&&<View style={styles.track}><View style={[styles.fill,{width:`${Math.min(100,progress.along/progress.total*100)}%`}]} /></View>}
         {paceNotice}
         {((onPath&&!arrived)||!!station)&&<NavigationSignals testModeEnabled={testModeEnabled} subwayCard={subwayCard} chooseDirection={!!station&&!trainDirection} crossings={onPath&&!arrived?crossings:[]} responses={responses} counts={counts}
           cycles={signalCycles} along={along??0} speed={forecastSpeed} now={now}/>}
         {onPath&&!arrived&&<CrossingChoiceGuide choices={choices} responses={responses} counts={counts} cycles={signalCycles} along={progress.along} speed={forecastSpeed} now={now} onRoute={onRoute}/>}
-        {!!rerouteError&&<Text style={ui.error}>재탐색 실패 · {rerouteError} 기존 경로를 유지합니다.</Text>}
+        {!!rerouteError&&<Text style={styles.error}>재탐색 실패 · {rerouteError} 기존 경로를 유지합니다.</Text>}
         <View style={styles.actions}>
-          {!arrived&&<ActionButton variant="secondary" disabled={!valid||rerouting} style={styles.action}
-            label={rerouting?'재탐색 중…':'다시 찾기'} onPress={()=>{if(valid) void reroute(fix,true);}} />}
-          <ActionButton variant={arrived?'primary':'destructive'} onPress={onStop} style={styles.action} label={arrived?'안내 완료':'안내 종료'} />
+          {!arrived&&<Pressable accessibilityRole="button" disabled={!valid||rerouting} onPress={()=>{if(valid) void reroute(fix,true);}}
+            style={[styles.action,(!valid||rerouting)&&{opacity:0.4}]}><Text style={styles.buttonText}>{rerouting?'재탐색 중…':'다시 찾기'}</Text></Pressable>}
+          <Pressable accessibilityRole="button" onPress={onStop} style={[styles.action,styles.stop]}><Text style={styles.stopText}>{arrived?'안내 완료':'안내 종료'}</Text></Pressable>
         </View>
-      </ScrollView>
+      </View>
     </View>
   </View>;
 }
 const styles=StyleSheet.create({
-  banner: { ...ui.card, ...ui.floating, position: 'absolute', top: 56, left: 12, right: 12,
-    padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: radius.sheet },
-  iconBox: { width: 56, height: 56, borderRadius: radius.control,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: color.accentFill },
-  icon: { ...type.title, fontSize: 30, lineHeight: 36, color: color.onAccent },
-  bannerText: { flex: 1 },
-  bottom: { position: 'absolute', bottom: 0, left: 0, right: 0, maxHeight: '65%' },
-  controls: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, paddingHorizontal: 12, marginBottom: 8 },
-  mapButton: { ...ui.fab },
-  followingButton: { ...ui.fab, backgroundColor: color.accentFill },
-  sheet: { ...ui.sheet },
-  sheetContent: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 32, gap: 8 },
-  handle: { marginBottom: 2 },
-  testRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  testLabel: { ...type.label, color: color.warning },
-  testControls: { gap: 6 },
-  stats: { flexDirection: 'row', gap: 8 },
-  stat: { flex: 1 },
-  value: { ...type.title, ...type.number },
-  unit: { fontSize: 14, fontWeight: '600', color: color.muted },
-  track: { height: 4, backgroundColor: color.controlBorder, borderRadius: 2 },
-  fill: { height: 4, borderRadius: 2, backgroundColor: color.route },
-  actions: { flexDirection: 'row', gap: 8 },
-  action: { flex: 1 },
+  testButton:{backgroundColor:'#fef3c7',paddingHorizontal:12,paddingVertical:12,borderRadius:10},
+  banner:{position:'absolute',top:58,left:12,right:12,backgroundColor:'white',borderRadius:20,padding:14,flexDirection:'row',gap:12,elevation:4},
+  iconBox:{width:58,height:64,borderRadius:16,backgroundColor:'#7c3aed',alignItems:'center',justifyContent:'center'},
+  icon:{fontSize:38,color:'white',fontWeight:'700'},bannerText:{flex:1,justifyContent:'center'},instruction:{fontSize:19,fontWeight:'700',color:'#0f172a'},
+  subtitle:{fontSize:13,color:'#64748b',marginTop:6},link:{color:'#7c3aed',marginTop:8},
+  bottom:{position:'absolute',bottom:0,left:0,right:0},controls:{flexDirection:'row',justifyContent:'space-between',paddingHorizontal:14,marginBottom:12},
+  mapButton:{backgroundColor:'white',borderRadius:24,paddingHorizontal:18,minHeight:44,justifyContent:'center',elevation:3},following:{backgroundColor:'#7c3aed'},
+  buttonText:{fontSize:14,fontWeight:'600',color:'#6d28d9'},sheet:{backgroundColor:'white',borderTopLeftRadius:24,borderTopRightRadius:24,padding:20,paddingBottom:34},
+  destination:{color:'#475569',fontSize:14,fontWeight:'600'},stats:{flexDirection:'row',justifyContent:'space-between',marginVertical:14},value:{fontSize:25,fontWeight:'700',color:'#0f172a'},
+  small:{color:'#64748b',fontSize:11,marginTop:4},track:{height:4,backgroundColor:'#e2e8f0',borderRadius:2,marginTop:10},fill:{height:4,backgroundColor:'#7c3aed',borderRadius:2},
+  signalBox:{backgroundColor:'#f8fafc',borderRadius:12,padding:10,marginTop:12},signal:{fontSize:17,fontWeight:'700',marginTop:4},wait:{color:'#92400e',fontSize:12,marginTop:5},
+  error:{color:'#b45309',fontSize:12,marginTop:8},actions:{flexDirection:'row',gap:10,marginTop:14},action:{flex:1,minHeight:46,borderRadius:12,backgroundColor:'#f1f5f9',alignItems:'center',justifyContent:'center'},
+  stop:{backgroundColor:'#7c3aed'},stopText:{color:'white',fontWeight:'700',fontSize:15},
 });

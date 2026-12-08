@@ -5,7 +5,6 @@ import { useSQLiteContext } from 'expo-sqlite';
 import type { WalkingRoute } from './useWalkingRoute';
 import { pointAt, routeLengths } from './navigation';
 import { projectProgress, type Coord } from './walkingGuidance';
-import { color, radius, type, ui } from './uiTheme';
 
 export type TestClosure = {id: number; point: Coord};
 
@@ -48,16 +47,12 @@ export function TestRoadClosurePicker({map, route, onBlock}: {
   }
   return <>
     {picking && <Pressable style={StyleSheet.absoluteFill} onLongPress={e => void select(e.nativeEvent.locationX,e.nativeEvent.locationY)} />}
-    <Pressable accessibilityRole="button" style={({ pressed }) => [ui.floating, styles.button, picking && styles.picking, pressed && ui.pressed]}
-      onPress={()=>setPicking(!picking)}>
-      <Text style={[type.label, picking && styles.pickingText]}>{picking ? '경로 길게 누르기 · 취소' : '보행로 차단 테스트'}</Text>
+    <Pressable accessibilityRole="button" style={styles.button} onPress={()=>setPicking(!picking)}>
+      <Text>{picking ? '경로 길게 누르기 · 취소' : '보행로 차단 테스트'}</Text>
     </Pressable>
   </>;
 }
 
 const styles = StyleSheet.create({
-  // Below the search bar so both stay reachable.
-  button: {position:'absolute', top:120, alignSelf:'center', minHeight:44, justifyContent:'center', backgroundColor:color.surface, borderRadius:radius.pill, paddingHorizontal:16},
-  picking: {backgroundColor:color.warningTint},
-  pickingText: {color:color.warning},
+  button: {position:'absolute', top:60, alignSelf:'center', minHeight:44, justifyContent:'center', backgroundColor:'white', borderRadius:12, paddingHorizontal:10},
 });

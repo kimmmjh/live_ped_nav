@@ -2,6 +2,13 @@
   "name": "mobile",
   "version": "1.0.0",
   "main": "index.ts",
+  "expo": {
+    "autolinking": {
+      "ios": {
+        "buildFromSource": ["expo-font"]
+      }
+    }
+  },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "@mj-studio/react-native-naver-map": "^2.9.1",

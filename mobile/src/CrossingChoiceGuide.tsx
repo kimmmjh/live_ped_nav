@@ -1,8 +1,6 @@
 import { EstimatedTime } from './EstimatedTime';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { ActionButton } from './ActionButton';
-import { color, type, ui } from './uiTheme';
+import { Pressable, Text, View } from 'react-native';
 import { allIntersections } from './intersections';
 import { compareCrossingChoice, type CrossingChoice } from './crossingChoices';
 import type { CrossingResponse } from './useRouteCrossingSignals';
@@ -15,14 +13,10 @@ export function CrossingChoiceGuide({choices,responses,counts,cycles,along,speed
   const comparison=compareCrossingChoice(choice,allIntersections,responses,counts,cycles,along,speed,now);
   if(!comparison) return null;
   const label=(directions:string[])=>directions.map(d=>directionNames[d]??d).join(' → ');
-  return <View style={styles.card}>
-    <Text style={type.label}>{choice.name} · 횡단 순서 비교</Text>
-      <Text style={type.note}>현재 {label(comparison.directions[0])} · 통과까지 약 <EstimatedTime key={choice.id} seconds={comparison.seconds[0]} now={now}/></Text>
-      <Text style={type.note}>반대편 {label(comparison.directions[1])} · 통과까지 약 <EstimatedTime key={choice.id} seconds={comparison.seconds[1]} now={now}/></Text>
-      {comparison.best===1?<ActionButton variant="secondary" label="더 빠른 횡단 순서로 안내" onPress={()=>onRoute(choice.alternative)} />:<Text style={type.note}>현재 경로의 횡단 순서가 유리합니다.</Text>}
+  return <View style={{padding:10,marginTop:8,borderRadius:12,backgroundColor:'#ede9fe'}}>
+    <Text style={{fontSize:13,fontWeight:'700',color:'#6d28d9'}}>{choice.name} · 횡단 순서 비교</Text>
+      <Text style={{fontSize:12,marginTop:4}}>현재 {label(comparison.directions[0])} · 통과까지 약 <EstimatedTime key={choice.id} seconds={comparison.seconds[0]} now={now}/></Text>
+      <Text style={{fontSize:12,marginTop:4}}>반대편 {label(comparison.directions[1])} · 통과까지 약 <EstimatedTime key={choice.id} seconds={comparison.seconds[1]} now={now}/></Text>
+      {comparison.best===1?<Pressable accessibilityRole="button" onPress={()=>onRoute(choice.alternative)} style={{paddingVertical:10}}><Text style={{fontWeight:'700',color:'#6d28d9'}}>더 빠른 횡단 순서로 안내</Text></Pressable>:<Text style={{fontSize:12,marginTop:5}}>현재 경로의 횡단 순서가 유리합니다.</Text>}
   </View>;
 }
-
-const styles = StyleSheet.create({
-  card: { ...ui.card, backgroundColor: color.canvas, padding: 10, gap: 4 },
-});

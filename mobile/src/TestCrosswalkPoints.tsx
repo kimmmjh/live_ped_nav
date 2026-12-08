@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Alert } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
-import { mapCaption } from './uiTheme';
 import type { Region } from './walkNetwork';
 
 type FacilityPoint={id:string;intersection_name:string;longitude:number;latitude:number;has_signal:number;candidate_count:number};
@@ -31,7 +30,7 @@ export function TestCrosswalkPoints({region}:{region:Region}) {
     latitude={point.latitude} longitude={point.longitude} width={16} height={22}
     anchor={{x:0.5,y:1}} tintColor={point.candidate_count?'#f97316':'#db2777'}
     globalZIndex={260000} zIndex={500} isForceShowIcon={true} isHideCollidedMarkers={false}
-    caption={{...mapCaption,text:'원본점',minZoom:18,textSize:10}}
+    caption={{text:'원본점',minZoom:18,textSize:10}}
     onTap={()=>Alert.alert(point.intersection_name||'횡단보도 원본점',
       `시설 ID: ${point.id}\n위도: ${point.latitude.toFixed(7)}\n경도: ${point.longitude.toFixed(7)}\n보행 신호등: ${point.has_signal?'있음':'없음'}\n보행로 후보: ${point.candidate_count}개`)}/>)}</>;
 }

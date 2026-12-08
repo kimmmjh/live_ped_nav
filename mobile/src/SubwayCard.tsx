@@ -3,7 +3,6 @@ import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {EstimatedTime} from './EstimatedTime';
 import {platformSeconds, subwayEstimate, type SubwayDirection} from './subwayTiming';
 import {baseUrl as base, fetchSignalApi} from './signalApi';
-import {color, radius, type, ui} from './uiTheme';
 
 export function useSubwayDirections(station: string|null, active: boolean) {
   const [result, setResult] = useState<{station:string; directions: SubwayDirection[]; error?: string} | null>(null);
@@ -65,23 +64,15 @@ export function SubwayCard({station, result, selection, onSelect, now, distance,
       {selection && <Pressable onPress={()=>onSelect(null)} hitSlop={6}><Text style={styles.link}>방면 변경</Text></Pressable>}
     </View>
     {selection && <Text style={styles.title}>{selection.label}</Text>}
-    {!result ? <Text style={type.body}>열차 조회 중…</Text> : result.error ? <Text style={type.body}>{result.error}</Text> :
+    {!result ? <Text>열차 조회 중…</Text> : result.error ? <Text>{result.error}</Text> :
       !selection ? <><Text style={styles.title}>어느 방면으로 타세요?</Text>
         <View style={styles.choices}>{result.directions.map(d=><Pressable key={d.id} style={styles.choice} onPress={()=>onSelect(d)}>
           <Text style={styles.link}>{d.label}</Text><Text style={styles.small}>{trainTime(d,now)}</Text></Pressable>)}</View>
-        {!result.directions.length && <Text style={type.body}>현재 도착정보가 없어요.</Text>}</> :
+        {!result.directions.length && <Text>현재 도착정보가 없어요.</Text>}</> :
       <><Text style={styles.title}>{trainTime(active,now)}</Text>
-        {wait!==null&&<Text style={type.body}><EstimatedTime key={selection.id} seconds={wait} now={now}/> 대기 예상</Text>}
+        {wait!==null&&<Text><EstimatedTime key={selection.id} seconds={wait} now={now}/> 대기 예상</Text>}
         {estimate.faster!==null && <Text style={styles.advice}>지금보다 빠르게 이동하면 {duration(estimate.faster)} 후 열차에 맞출 수 있어요.</Text>}
         <Text style={styles.small}>역에서 승강장까지 약 {platformSeconds/60}분 포함</Text></>}
   </View>;
 }
-const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  small: type.note,
-  title: { ...type.label, ...type.number, fontSize: 16, marginVertical: 2 },
-  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  choice: { ...ui.card, borderRadius: radius.control, paddingVertical: 8, paddingHorizontal: 10 },
-  link: { ...type.label, color: color.accent },
-  advice: { ...type.body, color: color.warning, backgroundColor: color.warningTint, borderRadius: radius.control, padding: 8, marginVertical: 4 },
-});
+const styles=StyleSheet.create({header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},small:{fontSize:11,color:'#64748b'},title:{fontWeight:'700',color:'#0f172a',marginVertical:4},choices:{flexDirection:'row',flexWrap:'wrap',gap:5},choice:{backgroundColor:'#ede9fe',borderRadius:8,padding:8},link:{color:'#6d28d9',fontWeight:'600'},advice:{color:'#92400e',marginVertical:4}});
