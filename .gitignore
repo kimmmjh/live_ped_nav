@@ -1,6 +1,4 @@
 .env
-# Shared on purpose (private repo, 2026-12-08): server API keys for running server/ on a PC.
-!/.env
 
 # Python bytecode
 __pycache__/
