@@ -5,6 +5,9 @@
 # Python bytecode
 __pycache__/
 *.pyc
+.ruff_cache/
+.pytest_cache/
+.ipynb_checkpoints/
 
 # macOS
 .DS_Store
@@ -83,6 +86,7 @@ PRESENTATION_HANDOFF.md
 /AI_HANDOFF.md
 
 server_backup/
+/server_old_backup/
 # server_key/ is shared on purpose (VM and board SSH keys, host keys, board control token).
 # Only the pre-GCP app settings backups stay local.
 server_key/*.before-gcp
